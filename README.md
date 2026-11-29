@@ -149,4 +149,4 @@ tools/              Windows executable build, offline wheel download, public-cor
 
 ## Licence
 
-No licence has been chosen yet. Until a `LICENSE` file is added, all rights are reserved.
+NetAudit Pro is released under the [MIT Licence](LICENSE). The licence covers this repository's code and documentation. The data NetAudit works with keeps its own terms: CIS Benchmark PDFs you import, DISA STIGs, and the NVD, KEV, EPSS, exploit and end-of-life data used to build vulnerability bundles. The third-party content section above lists them.
