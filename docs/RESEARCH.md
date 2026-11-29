@@ -64,4 +64,28 @@ The taxonomy defines four anomalies between rules in an ordered rule base:
 - **EPSS knows nothing about the device.** NetAudit's feature prerequisite checks and the device's exposure and business criticality are applied separately.
 - **Bundles built before v2.5 have no EPSS scores.** For those, the class uses KEV only, and the dashboard says so.
 
+### Extension in v2.6: more evidence of exploitation
+
+This part is NetAudit's own extension, not taken from the paper. It uses public exploit evidence published per CVE in the MIT-licensed [t0sche/cvss-bt](https://github.com/t0sche/cvss-bt) data set: VulnCheck's KEV list, Exploit-DB, Metasploit, Nuclei templates and proofs of concept on GitHub.
+
+- **Known exploited** now means CISA KEV *or* VulnCheck KEV. VulnCheck's list is larger: 122 records in the 29 November bundle, against 97 for CISA.
+- **A Metasploit module or a Nuclei template** counts as "likely exploited", alongside EPSS ≥ 0.088. Both are ready-to-run attack tooling.
+- **Exploit-DB entries and proofs of concept on GitHub** are shown but do not change the class. Proof-of-concept code is common and often does not work, so promoting on it would bring back the over-flagging the paper set out to remove.
+
+On the sample configurations, this moves three CVEs from Defer to Critical: CVE-2025-20363 on both the ASA and the IOS XE router, and CVE-2024-21620 on the Junos device. All three are known exploited according to VulnCheck. The "fix first" count rises from 7 to 10 of 429 matches.
+
 The content pack's EPSS scores come from the MIT-licensed daily mirror [t0sche/cvss-bt](https://github.com/t0sche/cvss-bt), which republishes FIRST's EPSS scores. When building bundles yourself, prefer the official file from FIRST.
+
+## 3. Software end-of-life (v2.6)
+
+**Source.** [endoflife.date](https://endoflife.date), an MIT-licensed open data project that records vendor release lifecycles. NetAudit uses its product files for Cisco IOS XE, FortiOS and PAN-OS. The data set does not cover classic IOS, NX-OS, ASA, Junos or EOS.
+
+**What NetAudit does:**
+
+- **The builder signs the dates into the bundle.** `intel_builder build --eol` downloads them, or `--eol-dir` reads files you already have. The dates go into the signed bundle manifest, so the check runs offline like everything else.
+- **GEN-004 (High)**: the device's release is past the end of vulnerability and security support.
+- **GEN-005 (Low)**: maintenance releases have ended, or security support ends within six months.
+- **Each finding names the source and the supported releases to move to**, long-term-support releases first.
+- **Projected dates are labelled.** Some IOS XE dates are endoflife.date projections from Cisco's release policy, not Cisco end-of-life bulletins. The evidence says which.
+
+On the sample configurations, the IOS XE 17.6 lab router (security support ended 2024-09-30) and the PAN-OS 10.2 sample (ended 2025-08-27) get GEN-004. So do the IOS XE 17.3 routers from the Nipper comparison (ended 2023-09-30).

@@ -361,6 +361,101 @@ def apply_epss(records: list[dict], scores: dict[str, tuple[float, float | None]
     return n
 
 
+# --------------------------------------------------------------------------- public exploit signals (cvss-bt CSV)
+EXPLOIT_COLUMNS = {"exploitdb": "exploit-db", "metasploit": "metasploit", "nuclei": "nuclei", "poc_github": "poc-github"}
+
+
+def load_exploit_signals(path: str | Path) -> tuple[dict[str, dict], dict]:
+    """Read per-CVE exploitation evidence from a CSV with boolean columns vulncheck_kev, exploitdb, metasploit, nuclei
+    and poc_github (the layout of github.com/t0sche/cvss-bt). Returns {CVE: {"vulncheck_kev": bool, "exploits": [...]}}."""
+    import csv
+    import gzip
+    import io
+    p = Path(path)
+    data = p.read_bytes()
+    if data[:2] == b"\x1f\x8b":
+        data = gzip.decompress(data)
+    reader = csv.DictReader(io.StringIO(data.decode("utf-8", errors="replace")))
+    cols = {c.lower(): c for c in (reader.fieldnames or [])}
+    if "cve" not in cols or not ({"vulncheck_kev"} | set(EXPLOIT_COLUMNS)) & set(cols):
+        raise SystemExit(f"{p.name}: expected a 'cve' column and at least one of vulncheck_kev, {', '.join(EXPLOIT_COLUMNS)}")
+    yes = lambda row, c: c in cols and str(row.get(cols[c], "")).strip().lower() in ("true", "1", "yes")
+    out = {}
+    for row in reader:
+        cve = (row.get(cols["cve"]) or "").strip().upper()
+        if not cve.startswith("CVE-"):
+            continue
+        sig = {"vulncheck_kev": yes(row, "vulncheck_kev"), "exploits": [name for c, name in EXPLOIT_COLUMNS.items() if yes(row, c)]}
+        if sig["vulncheck_kev"] or sig["exploits"]:
+            out[cve] = sig
+    return out, {"file": p.name, "cves_with_signals": len(out)}
+
+
+def apply_exploit_signals(records: list[dict], signals: dict[str, dict]) -> int:
+    n = 0
+    for r in records:
+        hits = [signals[c] for c in (r.get("cves") or [r["id"]]) if c in signals]
+        if hits:
+            r["vulncheck_kev"] = any(h["vulncheck_kev"] for h in hits)
+            r["exploits"] = sorted({e for h in hits for e in h["exploits"]})
+            n += 1
+    return n
+
+
+# --------------------------------------------------------------------------- software lifecycle (endoflife.date)
+EOL_PRODUCTS = {"cisco-ios-xe": "ios-xe", "fortios": "fortios", "pan-os": "pan-os"}
+EOL_RAW = "https://raw.githubusercontent.com/endoflife-date/endoflife.date/master/products/{slug}.md"
+
+
+def _yaml_scalar(v: str):
+    v = v.split(" #")[0].strip()
+    if v in ("true", "false"):
+        return v == "true"
+    return v.strip('"').strip("'")
+
+
+def parse_eol_product(text: str) -> list[dict]:
+    """The 'releases:' list from an endoflife.date product file (YAML front matter). Only flat keys are read."""
+    out, cur, inside = [], None, False
+    for line in text.splitlines():
+        if line.startswith("releases:"):
+            inside = True
+            continue
+        if not inside:
+            continue
+        if line.startswith("---") or (line and not line.startswith(" ")):
+            break
+        m = re.match(r"^\s*-\s+releaseCycle:\s*(.+)$", line)
+        if m:
+            cur = {"cycle": str(_yaml_scalar(m.group(1)))}
+            out.append(cur)
+            continue
+        m = re.match(r"^\s+([A-Za-z]+):\s*(.*)$", line)
+        if m and cur is not None and m.group(2):
+            cur[m.group(1)] = _yaml_scalar(m.group(2))
+    return out
+
+
+def lifecycle_from_products(texts: dict[str, str]) -> dict:
+    """{family: [{cycle, release_date, maintenance_end, security_end, lts, official, link}]} from product files."""
+    families = {}
+    for slug, text in texts.items():
+        fam = EOL_PRODUCTS.get(slug)
+        if not fam:
+            continue
+        rows = []
+        for r in parse_eol_product(text):
+            link = str(r.get("link", "") or "")
+            date = lambda k: r.get(k) if isinstance(r.get(k), str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", r.get(k)) else (bool(r.get(k)) if isinstance(r.get(k), bool) else None)
+            bulletin = link if link.startswith("https://") and "eol" in link.lower() else ""      # an end-of-life notice, not release notes
+            rows.append({"cycle": r["cycle"], "release_date": date("releaseDate"), "maintenance_end": date("eoas"), "security_end": date("eol"),
+                         "lts": bool(r.get("lts")), "link": bulletin,
+                         # IOS XE dates without a Cisco end-of-life bulletin are endoflife.date projections
+                         "official": fam != "ios-xe" or "eol" in link.lower()})
+        families[fam] = rows
+    return families
+
+
 # --------------------------------------------------------------------------- Cisco openVuln
 def cisco_records(client_id: str, client_secret: str, versions: dict[str, list[str]], fetch=_get,
                   token_url: str = CISCO_TOKEN_URL) -> list[dict]:
@@ -411,12 +506,15 @@ def _float(v):
 
 
 # --------------------------------------------------------------------------- bundle
-def make_bundle(records: list[dict], private_pem: str, sources: list[dict], version: str | None = None) -> bytes:
+def make_bundle(records: list[dict], private_pem: str, sources: list[dict], version: str | None = None,
+                lifecycle: dict | None = None) -> bytes:
     clean = [validate_record(r) for r in records]
     body = "\n".join(json.dumps(r, sort_keys=True) for r in clean).encode()
     now = datetime.now(timezone.utc)
     manifest = {"bundle_version": version or now.strftime("%Y.%m.%d.%H%M"), "created_at": now.isoformat(),
                 "builder": USER_AGENT, "records": len(clean), "sources": sources}
+    if lifecycle:
+        manifest["lifecycle"] = lifecycle
     return sign_bundle(private_pem, manifest, {"data/vulnerabilities.jsonl": body})
 
 
@@ -438,6 +536,10 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--kev-file", help="CISA KEV catalog JSON already downloaded (cisa.gov or github.com/cisagov/kev-data)")
     b.add_argument("--epss", action="store_true", help=f"download today's EPSS scores ({EPSS_URL})")
     b.add_argument("--epss-file", help="EPSS scores already downloaded: the official epss_scores-*.csv.gz, or a CSV with cve and epss columns")
+    b.add_argument("--exploit-file", help="CSV of public exploit signals per CVE (vulncheck_kev, exploitdb, metasploit, nuclei, "
+                   "poc_github columns), for example cvss-bt.csv from github.com/t0sche/cvss-bt")
+    b.add_argument("--eol", action="store_true", help="download software end-of-life dates from endoflife.date (IOS XE, FortiOS, PAN-OS)")
+    b.add_argument("--eol-dir", help="folder with endoflife.date product files already downloaded (cisco-ios-xe.md, fortios.md, pan-os.md)")
     b.add_argument("--cisco-client-id")
     b.add_argument("--cisco-client-secret")
     b.add_argument("--cisco-versions", help="file with lines '<family> <version>', e.g. 'ios-xe 17.6.6a'")
@@ -505,9 +607,29 @@ def main(argv: list[str] | None = None) -> int:
         scores, meta = load_epss(src)
         n = apply_epss(records, scores)
         sources.append({"name": "FIRST EPSS", **meta, "matched": n, "retrieved_at": datetime.now(timezone.utc).isoformat()})
+    if args.exploit_file:
+        signals, meta = load_exploit_signals(args.exploit_file)
+        n = apply_exploit_signals(records, signals)
+        sources.append({"name": "Public exploit signals (VulnCheck KEV, Exploit-DB, Metasploit, Nuclei, PoC on GitHub)", **meta, "matched": n,
+                        "retrieved_at": datetime.now(timezone.utc).isoformat()})
+    lifecycle = None
+    if args.eol or args.eol_dir:
+        texts = {}
+        for slug in EOL_PRODUCTS:
+            if args.eol_dir:
+                f = Path(args.eol_dir) / f"{slug}.md"
+                if f.exists():
+                    texts[slug] = f.read_text(encoding="utf-8")
+            else:
+                with urllib.request.urlopen(EOL_RAW.format(slug=slug), timeout=60) as resp:   # noqa: S310 (fixed https URL)
+                    texts[slug] = resp.read().decode("utf-8")
+        products = lifecycle_from_products(texts)
+        lifecycle = {"source": "endoflife.date (MIT licence)", "retrieved_at": datetime.now(timezone.utc).isoformat(), "products": products}
+        sources.append({"name": "endoflife.date software lifecycle", "products": {k: len(v) for k, v in products.items()},
+                        "retrieved_at": lifecycle["retrieved_at"]})
     if not records:
         raise SystemExit("No records collected; give --nvd-feed, --nvd-cpe and/or Cisco options.")
-    Path(args.out).write_bytes(make_bundle(records, pem, sources))
+    Path(args.out).write_bytes(make_bundle(records, pem, sources, lifecycle=lifecycle))
     by_family = {}
     for r in records:
         for a in r["affected"]:

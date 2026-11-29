@@ -413,6 +413,7 @@ main > section + section { border-top: 1px solid var(--rule); padding-top: 26px;
 .ev-line.hit { background: var(--accent-wash); box-shadow: inset 3px 0 0 var(--accent); }
 .source-view { border: 1px solid var(--rule); border-radius: var(--radius-lg); padding: 12px 14px; margin: 10px 0 6px; background: var(--surface); }
 .source-view .source { max-height: 360px; overflow-y: auto; }
+.kev.armed { color: var(--high); }
 .xclass { display: inline-block; margin-right: 8px; font-size: 11px; font-weight: 600; border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; line-height: 16px; }
 .xclass.tone-bad { color: var(--crit); }
 .xclass.tone-warn { color: var(--high, #c2410c); }

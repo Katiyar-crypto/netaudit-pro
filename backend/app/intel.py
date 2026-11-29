@@ -175,6 +175,8 @@ def validate_record(r: dict) -> dict:
         "fixed": {k: [str(v)[:40] for v in vs][:200] for k, vs in (r.get("fixed") or {}).items() if k in OS_FAMILIES},
         "prerequisites": [str(p)[:80] for p in r.get("prerequisites", [])][:20],
         "epss": _unit(r.get("epss")), "epss_percentile": _unit(r.get("epss_percentile")),
+        "vulncheck_kev": bool(r.get("vulncheck_kev")),
+        "exploits": sorted({str(x) for x in (r.get("exploits") or []) if str(x) in EXPLOIT_SOURCES}),
     }
     return clean
 
@@ -190,25 +192,85 @@ def _unit(v) -> float | None:
 
 # Exploit-likelihood chaining: (KEV or EPSS >= threshold) and CVSS >= threshold. Thresholds from "Vulnerability Management
 # Chaining" (arXiv 2506.01220): EPSS 0.088, where efficiency and coverage intersect, and CVSS 7.0. See docs/RESEARCH.md.
+EXPLOIT_SOURCES = {"exploit-db", "metasploit", "nuclei", "poc-github"}
+WEAPONIZED = {"metasploit", "nuclei"}      # ready-to-run attack modules, not just proof-of-concept code
 EPSS_THRESHOLD = 0.088
 CVSS_THRESHOLD = 7.0
 EXPLOIT_CLASSES = ("Critical", "High", "Monitor", "Defer")
 
 
-def exploit_class(kev: bool, epss: float | None, cvss: float | None) -> tuple[str, str]:
-    """Return (class, reason). KEV means exploitation is confirmed; EPSS estimates the chance of exploitation in the
-    next 30 days. A missing CVSS score is not treated as low: the exploitation signal alone decides."""
-    likely = epss is not None and epss >= EPSS_THRESHOLD
+def exploit_class(kev: bool, epss: float | None, cvss: float | None, vulncheck_kev: bool = False,
+                  exploits: list | tuple = ()) -> tuple[str, str]:
+    """Return (class, reason). Known exploitation (CISA KEV or VulnCheck KEV) is confirmed evidence; EPSS estimates the
+    chance of exploitation in the next 30 days; a Metasploit module or Nuclei template is a ready-made attack and counts
+    as likely exploitation too. A missing CVSS score is not treated as low: the exploitation signal alone decides."""
+    known = kev or vulncheck_kev
+    weapon = sorted(set(exploits or ()) & WEAPONIZED)
+    likely = (epss is not None and epss >= EPSS_THRESHOLD) or bool(weapon)
     severe = cvss is None or cvss >= CVSS_THRESHOLD
     cv = "CVSS not given" if cvss is None else f"CVSS {cvss:g}"
     ep = "no EPSS score" if epss is None else f"EPSS {epss:.3f}"
-    if kev and severe:
-        return "Critical", f"known exploited (CISA KEV) and {cv}"
+    known_txt = "known exploited (CISA KEV)" if kev else "known exploited (VulnCheck KEV)"
+    likely_txt = (f"{ep} is at or above {EPSS_THRESHOLD}" if epss is not None and epss >= EPSS_THRESHOLD
+                  else f"a public attack module exists ({', '.join(WEAPON_NAMES[w] for w in weapon)})")
+    if known and severe:
+        return "Critical", f"{known_txt} and {cv}"
     if likely and severe:
-        return "High", f"{ep} is at or above {EPSS_THRESHOLD} and {cv}"
-    if kev or likely:
-        return "Monitor", f"{'known exploited' if kev else ep}, but {cv} is below {CVSS_THRESHOLD:g}"
-    return "Defer", f"not known exploited and {ep} is below {EPSS_THRESHOLD}"
+        return "High", f"{likely_txt} and {cv}"
+    if known or likely:
+        return "Monitor", f"{known_txt if known else likely_txt}, but {cv} is below {CVSS_THRESHOLD:g}"
+    return "Defer", f"not known exploited, no public attack module, and {ep} is below {EPSS_THRESHOLD}"
+
+
+WEAPON_NAMES = {"metasploit": "Metasploit", "nuclei": "Nuclei", "exploit-db": "Exploit-DB", "poc-github": "proof of concept on GitHub"}
+
+
+# ----------------------------------------------------------------------------- software lifecycle
+def release_cycle(family: str, version: str) -> str | None:
+    """'17.6' for IOS XE 17.06.06a, '7.2' for FortiOS 7.2.8, '10.2' for PAN-OS 10.2.4-h4."""
+    v = normalise(family, version or "") or (version or "")
+    m = re.match(r"(\d+)\.(\d+)", v)
+    return f"{int(m.group(1))}.{int(m.group(2))}" if m else None
+
+
+def lifecycle_status(family: str, version: str, lifecycle: dict | None, today: str) -> dict | None:
+    """Where a release stands in the vendor's support lifecycle, from the bundle's signed endoflife.date data."""
+    rows = ((lifecycle or {}).get("products") or {}).get(family) or []
+    cycle = release_cycle(family, version)
+    row = next((r for r in rows if str(r.get("cycle")) == cycle), None)
+    if not row:
+        return None
+    sec, mnt = row.get("security_end"), row.get("maintenance_end")
+    passed = lambda d: d is True or (isinstance(d, str) and d <= today)
+    soon = isinstance(sec, str) and not passed(sec) and sec <= _add_days(today, 183)
+    status = "unsupported" if passed(sec) else "ending_soon" if soon else "maintenance_ended" if passed(mnt) else "supported"
+    supported = [r for r in rows if not passed(r.get("security_end")) and r.get("release_date") and str(r.get("release_date")) <= today]
+    supported.sort(key=lambda r: (bool(r.get("lts")), [int(x) for x in str(r["cycle"]).split(".") if x.isdigit()]), reverse=True)
+    return {"cycle": cycle, "status": status, "security_end": sec, "maintenance_end": mnt, "official": bool(row.get("official", True)),
+            "link": row.get("link", ""), "lts": bool(row.get("lts")),
+            "upgrade_to": [{"cycle": r["cycle"], "lts": bool(r.get("lts")), "security_end": r.get("security_end")} for r in supported[:6]]}
+
+
+def validate_lifecycle(data) -> dict | None:
+    """Keep only well-formed lifecycle rows from a bundle manifest (it is signed, but stored data stays bounded)."""
+    if not isinstance(data, dict) or not isinstance(data.get("products"), dict):
+        return None
+    ok_date = lambda v: v if (isinstance(v, bool) or (isinstance(v, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v))) else None
+    products = {}
+    for fam, rows in data["products"].items():
+        if fam not in OS_FAMILIES or not isinstance(rows, list):
+            continue
+        products[fam] = [{"cycle": str(r.get("cycle", ""))[:20], "release_date": ok_date(r.get("release_date")),
+                          "maintenance_end": ok_date(r.get("maintenance_end")), "security_end": ok_date(r.get("security_end")),
+                          "lts": bool(r.get("lts")), "official": bool(r.get("official", True)),
+                          "link": str(r.get("link", ""))[:300] if str(r.get("link", "")).startswith("https://") else ""}
+                         for r in rows[:200] if isinstance(r, dict) and re.fullmatch(r"\d+\.\d+", str(r.get("cycle", "")))]
+    return {"source": str(data.get("source", ""))[:100], "retrieved_at": str(data.get("retrieved_at", ""))[:40], "products": products} if products else None
+
+
+def _add_days(day: str, n: int) -> str:
+    from datetime import date, timedelta
+    return (date.fromisoformat(day) + timedelta(days=n)).isoformat()
 
 
 # --------------------------------------------------------------------------- version grammars
@@ -470,12 +532,14 @@ def match_device(vendor: str, facts: dict, raw: str, records: list[dict], bundle
             status = "potentially_affected"
         match_id = "VM-" + hashlib.sha256(f"{r['id']}|{family}|{version or train}".encode()).hexdigest()[:10].upper()
         epss, pct = r.get("epss"), r.get("epss_percentile")
-        xclass, xreason = exploit_class(r["kev"], epss, r["cvss_score"]) if status != "not_affected" else ("", "")
+        xclass, xreason = (exploit_class(r["kev"], epss, r["cvss_score"], r.get("vulncheck_kev", False), r.get("exploits", []))
+                           if status != "not_affected" else ("", ""))
         out.append({"match_id": match_id, "vuln_id": r["id"], "title": r["title"], "summary": r["summary"], "source": r["source"],
                     "cves": r["cves"] or ([r["id"]] if r["id"].startswith("CVE-") else []), "advisory_ids": r["advisory_ids"],
                     "cvss_score": r["cvss_score"], "cvss_vector": r["cvss_vector"], "severity": _sev(r), "kev": r["kev"],
                     "kev_added": r["kev_added"], "published": r["published"], "references": r["references"],
                     "epss": epss, "epss_percentile": pct, "exploit_class": xclass, "exploit_class_reason": xreason,
+                    "vulncheck_kev": r.get("vulncheck_kev", False), "exploits": r.get("exploits", []),
                     "os_family": family, "version": version or f"{train} (train)", "match": how, "status": status, "status_label": STATUS_LABELS[status],
                     "reason": reason, "prerequisites": prereq, "fixed_versions": r.get("fixed", {}).get(family, []),
                     "bundle_id": bundle.get("bundle_id", ""), "bundle_version": bundle.get("bundle_version", ""),

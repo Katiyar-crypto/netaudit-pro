@@ -259,13 +259,15 @@ CRITICALITY = {"Critical": 1.4, "High": 1.2, "Medium": 1.0, "Low": 0.8, "Unassig
 
 
 def priority(severity: str, exposure: str = "unknown", criticality: str = "Unassigned", kev: bool = False,
-             weights: dict | None = None, epss: float | None = None, epss_percentile: float | None = None) -> tuple[int, str, list[dict]]:
+             weights: dict | None = None, epss: float | None = None, epss_percentile: float | None = None,
+             exploits: list | tuple = ()) -> tuple[int, str, list[dict]]:
     w = weights or {}
     base = w.get("severity", SEVERITY_BASE).get(severity, 0)
     exp = w.get("exposure", EXPOSURE).get(exposure or "unknown", 1.0)
     crit = w.get("criticality", CRITICALITY).get(criticality or "Unassigned", 1.0)
-    from .intel import EPSS_THRESHOLD
-    likely = epss is not None and epss >= EPSS_THRESHOLD
+    from .intel import EPSS_THRESHOLD, WEAPON_NAMES, WEAPONIZED
+    weapon = sorted(set(exploits or ()) & WEAPONIZED)
+    likely = (epss is not None and epss >= EPSS_THRESHOLD) or bool(weapon)
     exploit = 1.5 if kev else 1.3 if likely else 1.0
     score = max(0, min(100, round(base * exp * crit * exploit)))
     band = "P1" if score >= 75 else "P2" if score >= 50 else "P3" if score >= 25 else "P4"
@@ -277,7 +279,10 @@ def priority(severity: str, exposure: str = "unknown", criticality: str = "Unass
     if epss is not None:
         pct = f", {round(epss_percentile * 100)}th percentile" if epss_percentile is not None else ""
         factors.append({"name": "exploit prediction (EPSS, 30 days)", "value": f"{epss:.3f}{pct}",
-                        "weight": exploit if likely and not kev else 1.0})
+                        "weight": exploit if (epss >= EPSS_THRESHOLD) and not kev else 1.0})
+    if exploits:
+        factors.append({"name": "public exploit", "value": ", ".join(WEAPON_NAMES.get(x, x) for x in exploits),
+                        "weight": exploit if weapon and not kev and not (epss is not None and epss >= EPSS_THRESHOLD) else 1.0})
     return score, band, factors
 
 

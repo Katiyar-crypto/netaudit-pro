@@ -52,8 +52,9 @@ def apply_priority(device: DeviceSummary) -> None:
     for v in device.vulnerabilities:
         sev = v["severity"] if v["severity"] in SEVERITY_ORDER else "Medium"
         weight = 1.0 if v["status"] in ("affected", "potentially_affected") else 0.5
-        score, band, factors = priority(sev, device.exposure, device.criticality, kev=v["kev"],
-                                        epss=v.get("epss"), epss_percentile=v.get("epss_percentile"))
+        score, band, factors = priority(sev, device.exposure, device.criticality, kev=v["kev"] or v.get("vulncheck_kev", False),
+                                        epss=v.get("epss"), epss_percentile=v.get("epss_percentile"),
+                                        exploits=v.get("exploits", []))
         score = round(score * weight)
         # Exploit-likelihood chaining sets a floor: Critical class is at least P1, High at least P2 (docs/RESEARCH.md).
         floor = {"Critical": 75, "High": 50}.get(v.get("exploit_class", ""), 0) if weight == 1.0 else 0
@@ -64,7 +65,72 @@ def apply_priority(device: DeviceSummary) -> None:
         v["priority_score"], v["priority_band"], v["priority_factors"] = score, band, factors
 
 
+LIFECYCLE_RULES = ("GEN-004", "GEN-005")
+OS_LABEL = {"ios-xe": "Cisco IOS XE", "fortios": "FortiOS", "pan-os": "PAN-OS"}
+
+
+def lifecycle_findings(device: DeviceSummary, bundle: dict | None, today: str | None = None) -> None:
+    """GEN-004/GEN-005 from the bundle's signed software lifecycle dates. Replaces earlier lifecycle findings and keeps
+    their workflow status and notes."""
+    from .assessment import fingerprint
+    from .compliance import attach_compliance_refs
+    from .findings import assign_finding_ids
+    from .remediation import advice as remediation_advice
+    previous = {f.fingerprint: f for f in device.findings if f.rule_id in LIFECYCLE_RULES}
+    device.findings = [f for f in device.findings if f.rule_id not in LIFECYCLE_RULES]
+    lifecycle = ((bundle or {}).get("manifest") or {}).get("lifecycle")
+    family, version, _ = intel.device_os(device.vendor, device.device_facts)
+    facts = device.device_facts or {}
+    version = version or facts.get("os_build") or facts.get("os_version") or ""
+    st = intel.lifecycle_status(family or "", version, lifecycle, today or date.today().isoformat()) if lifecycle and family else None
+    if not st or st["status"] == "supported":
+        return
+    name = f"{OS_LABEL.get(family, family)} {st['cycle']}"
+    if not st["official"]:
+        basis = "endoflife.date's projection from Cisco's release policy (no Cisco end-of-life bulletin yet)"
+    elif st["link"]:
+        basis = "Cisco end-of-life bulletin"
+    else:
+        basis = "the vendor's product lifecycle page, via endoflife.date"
+
+    def _until(u):
+        return f"supported until {u['security_end']}" if isinstance(u["security_end"], str) else "end of support not announced yet"
+    upgrade = "; ".join(f"{u['cycle']} ({'LTS, ' if u['lts'] else ''}{_until(u)})" for u in st["upgrade_to"][:3]) or "a release the vendor still supports"
+    ev = [f"Software release: {name} (from {version})",
+          f"End of security support: {st['security_end'] if isinstance(st['security_end'], str) else 'passed'}",
+          *( [f"End of maintenance releases: {st['maintenance_end']}"] if isinstance(st["maintenance_end"], str) else []),
+          f"Source: {basis}" + (f", {st['link']}" if st["link"] else "")]
+    if st["status"] == "unsupported":
+        f = Finding(rule_id="GEN-004", title="Software release past end of security support", severity="High", category="Software Lifecycle",
+                    description=f"{name} reached the end of vulnerability and security support on {st['security_end']}. The vendor no longer "
+                                f"publishes security fixes for it.",
+                    impact="New vulnerabilities in this release stay unfixed, so vulnerability matching understates the real exposure over time.",
+                    recommendation=f"Upgrade to a supported release, for example {upgrade}.", evidence=ev, section="software")
+    else:
+        parts = []
+        if isinstance(st["maintenance_end"], str) and st["maintenance_end"] <= (today or date.today().isoformat()):
+            parts.append(f"maintenance releases ended on {st['maintenance_end']}")
+        if st["status"] == "ending_soon":
+            parts.append(f"security support ends on {st['security_end']}")
+        why = " and ".join(parts)
+        f = Finding(rule_id="GEN-005", title="Software release nearing end of support", severity="Low", category="Software Lifecycle",
+                    description=f"{name} is still security-supported, but {why}. Bug fixes and new hardware support stop before security fixes do.",
+                    impact="Upgrades planned late are rushed; after the security support date the release receives no fixes at all.",
+                    recommendation=f"Plan the upgrade to a supported release, for example {upgrade}.", evidence=ev, section="software")
+    f.fingerprint = fingerprint(device.asset_key or device.filename, f)
+    f.remediation = remediation_advice(f)
+    f = attach_compliance_refs([f])[0]
+    old = previous.get(f.fingerprint)
+    if old:
+        for k in ("status", "analyst_note", "due_date", "verification_status", "suppression_id"):
+            if hasattr(old, k):
+                setattr(f, k, getattr(old, k))
+    device.findings.append(f)
+    assign_finding_ids(device)
+
+
 def match_vulnerabilities(device: DeviceSummary, raw: str, bundle: dict | None) -> str:
+    lifecycle_findings(device, bundle)
     if not bundle:
         device.vulnerabilities = []
         return ""
@@ -91,6 +157,10 @@ def vulnerability_summary(audit: AuditResult, bundle: dict | None, notes: list[s
             "critical": sum(1 for v in allm if (v["cvss_score"] or 0) >= 9), "by_status": by_status,
             "by_exploit_class": {c: sum(1 for v in allm if v.get("exploit_class") == c) for c in ("Critical", "High", "Monitor", "Defer")},
             "epss_scored": sum(1 for v in allm if v.get("epss") is not None),
+            "public_exploit": sum(1 for v in allm if v.get("exploits")),
+            "attack_module": sum(1 for v in allm if set(v.get("exploits") or []) & intel.WEAPONIZED),
+            "vulncheck_kev": sum(1 for v in allm if v.get("vulncheck_kev")),
+            "lifecycle": bool(((bundle or {}).get("manifest") or {}).get("lifecycle")),
             "bundle_id": bundle["bundle_id"] if bundle else "", "bundle_version": bundle["bundle_version"] if bundle else "",
             "bundle_created": bundle["created_at_source"] if bundle else "", "notes": [n for n in notes if n],
             "evaluated": bool(bundle)}

@@ -13,11 +13,13 @@ These are taken from an audit of the sample configurations in `samples/` and the
 | | |
 |---|---|
 | ![Findings list with evidence lines, recommended action and suggested commands](docs/screenshots/02-findings.png) | ![Vulnerabilities matched offline against a signed NVD/KEV bundle](docs/screenshots/03-vulnerabilities.png) |
-| **Findings**: evidence with line numbers, why it matters, and suggested fix commands | **Vulnerabilities**: CVEs matched to the exact software version, ranked by exploit class (KEV, EPSS, CVSS) |
+| **Findings**: evidence with line numbers, why it matters, and suggested fix commands | **Vulnerabilities**: CVEs matched to the exact software version, ranked by exploit class (CISA and VulnCheck KEV, EPSS, attack modules, CVSS) |
 | ![CIS Benchmark results for an IOS XE router](docs/screenshots/04-cis-benchmark.png) | ![Per-device fix scripts](docs/screenshots/05-remediation.png) |
 | **CIS Benchmark**: a result and reason for every recommendation | **Remediation**: one reviewed fix script per device |
 | ![Device inventory with risk scores](docs/screenshots/06-devices.png) | ![Upload screen for a new audit](docs/screenshots/07-new-audit.png) |
 | **Devices**: inventory and risk across audits | **New audit**: drop configuration backups and run |
+| ![Software end-of-life finding with upgrade targets](docs/screenshots/09-end-of-life.png) | |
+| **End of life**: releases past vendor support, with the source and supported upgrade targets | |
 
 ## Supported platforms
 
@@ -46,8 +48,9 @@ Other platforms are recognised but not yet audited: IOS XR, F5 BIG-IP, Cumulus, 
 - **Credentials are checked without being revealed.** Type 7 passwords are decoded in memory to test their strength and to spot well-known defaults. Secrets are masked in all evidence, reports and exports.
 - **CIS Benchmarks** for every audited platform except classic IOS. Each recommendation gets Pass, Fail, Not applicable or Manual review, with the lines it rests on.
 - **DISA STIG** checks for Cisco IOS / IOS XE (NDM and RTR), plus import and export of STIG checklists.
-- **Offline vulnerability intelligence.** A signed bundle is built from NVD, CISA KEV, FIRST EPSS and optionally Cisco openVuln, on a connected computer, then imported. CVEs are matched against the exact software version, and feature prerequisites are checked against the configuration.
-- **Exploit-likelihood prioritisation.** Each matched CVE gets an exploit class from CISA KEV, EPSS and CVSS: Critical, High, Monitor or Defer. The method follows published vulnerability-management research. On the sample devices, 7 of 429 matches come out as "fix first".
+- **Offline vulnerability intelligence.** A signed bundle is built from NVD, CISA KEV, FIRST EPSS, public exploit evidence and optionally Cisco openVuln, on a connected computer, then imported. CVEs are matched against the exact software version, and feature prerequisites are checked against the configuration.
+- **Exploit-likelihood prioritisation.** Each matched CVE gets an exploit class from CISA and VulnCheck KEV, EPSS, Metasploit and Nuclei modules, and CVSS: Critical, High, Monitor or Defer. The method follows published vulnerability-management research. On the sample devices, 10 of 429 matches come out as "fix first".
+- **Software end-of-life.** IOS XE, FortiOS and PAN-OS releases are checked against vendor lifecycle dates from endoflife.date. Each result names a supported release to upgrade to.
 - **Workflow**: finding status, owner, notes, suppressions with expiry, re-test comparison, priority (P1–P4), device inventory and risk history.
 - **Reports** in HTML, PDF, Excel and CSV, plus a fix-command script per device.
 - **Optional sign-in** with Admin, Auditor, Reviewer and Viewer roles, organisations, TOTP two-factor and a tamper-evident activity log.
@@ -93,14 +96,15 @@ Then build a vulnerability bundle and import it under **Settings > Vulnerability
 cd backend
 python -m app.intel_builder keygen --out keys/
 python -m app.intel_builder build --key keys/netaudit-intel-private.pem --out netaudit-intel.zip \
-    --nvd-feed CVE-all.json.xz --kev-file known_exploited_vulnerabilities.json --epss-file epss_scores-current.csv.gz
+    --nvd-feed CVE-all.json.xz --kev-file known_exploited_vulnerabilities.json --epss-file epss_scores-current.csv.gz \
+    --exploit-file cvss-bt.csv --eol
 ```
 
-The NVD feed is the `CVE-all.json.xz` file from [fkie-cad/nvd-json-data-feeds](https://github.com/fkie-cad/nvd-json-data-feeds), and the KEV file comes from [cisagov/kev-data](https://github.com/cisagov/kev-data). The EPSS file is FIRST's daily `epss_scores-current.csv.gz` from epss.empiricalsecurity.com; it is optional, and any CSV with `cve` and `epss` columns also works. Keep the private key out of the repository.
+The NVD feed is the `CVE-all.json.xz` file from [fkie-cad/nvd-json-data-feeds](https://github.com/fkie-cad/nvd-json-data-feeds), and the KEV file comes from [cisagov/kev-data](https://github.com/cisagov/kev-data). The EPSS file is FIRST's daily `epss_scores-current.csv.gz` from epss.empiricalsecurity.com; it is optional, and any CSV with `cve` and `epss` columns also works. `--exploit-file` takes `cvss-bt.csv` from [t0sche/cvss-bt](https://github.com/t0sche/cvss-bt) (VulnCheck KEV, Exploit-DB, Metasploit, Nuclei, proofs of concept), and `--eol` adds end-of-life dates from [endoflife.date](https://endoflife.date). Both are optional. Keep the private key out of the repository.
 
 ## How it is tested
 
-- **401 backend tests.** Every built-in check has a must-fire and a must-not-fire case. Further tests check that no secret appears in any report format, that line numbers are right, that CIS results are right, and that database migrations work. All test inputs are synthetic.
+- **422 backend tests.** Every built-in check has a must-fire and a must-not-fire case. Further tests check that no secret appears in any report format, that line numbers are right, that CIS results are right, and that database migrations work. All test inputs are synthetic.
 - **3,367 public configurations** from nine projects (Batfish, Arista AVD, Cisco CML labs, NAPALM, Containerlab and others) are run before each release, looking for crashes, secret leaks and wrong platform detection. See [docs/CORPUS.md](docs/CORPUS.md) and [`tools/public-corpus/`](tools/public-corpus).
 - **Side-by-side with Titania Nipper** on the same public configurations: every Nipper finding was scored against NetAudit, and both tools' errors were checked against the configuration files. See [docs/NIPPER-COMPARISON.md](docs/NIPPER-COMPARISON.md).
 

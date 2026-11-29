@@ -9,6 +9,8 @@ const STATUS_ORDER = ['affected', 'potentially_affected', 'manual_review', 'not_
 const STATUS_TONE: Record<string, string> = { affected: 'bad', potentially_affected: 'warn', manual_review: 'warn', not_affected: 'muted' };
 const CLASS_ORDER = ['Critical', 'High', 'Monitor', 'Defer', ''];
 const CLASS_TONE: Record<string, string> = { Critical: 'bad', High: 'warn', Monitor: 'muted', Defer: 'muted' };
+const EXPLOIT_NAME: Record<string, string> = { metasploit: 'Metasploit', nuclei: 'Nuclei', 'exploit-db': 'Exploit-DB', 'poc-github': 'PoC on GitHub' };
+const armed = (v: VulnMatch) => (v.exploits || []).some(x => x === 'metasploit' || x === 'nuclei');
 const pct = (p?: number | null) => p == null ? '' : `${Math.round(p * 100)}th percentile`;
 const WORKFLOW = ['Open', 'In Progress', 'Mitigated', 'Accepted Risk', 'False Positive', 'Closed'];
 
@@ -17,14 +19,16 @@ export default function Vulnerabilities() {
   const [status, setStatus] = useState('relevant');
   const [kevOnly, setKevOnly] = useState(false);
   const [xclass, setXclass] = useState('any');
+  const [armedOnly, setArmedOnly] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const canRun = !user || ['Admin', 'Auditor'].includes(user.role);
   const rows = useMemo(() => (audit?.files || []).flatMap(d => (d.vulnerabilities || []).map(v => ({ ...v, device: deviceName(d) })))
     .filter(v => (status === 'all' || (status === 'relevant' ? v.status !== 'not_affected' : v.status === status)) && (!kevOnly || v.kev)
-      && (xclass === 'any' || (xclass === 'urgent' ? ['Critical', 'High'].includes(v.exploit_class || '') : v.exploit_class === xclass)))
+      && (xclass === 'any' || (xclass === 'urgent' ? ['Critical', 'High'].includes(v.exploit_class || '') : v.exploit_class === xclass))
+      && (!armedOnly || armed(v)))
     .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || CLASS_ORDER.indexOf(a.exploit_class || '') - CLASS_ORDER.indexOf(b.exploit_class || '')
-      || Number(b.kev) - Number(a.kev) || (b.epss || 0) - (a.epss || 0) || (b.cvss_score || 0) - (a.cvss_score || 0)), [audit, status, kevOnly, xclass]);
+      || Number(b.kev) - Number(a.kev) || (b.epss || 0) - (a.epss || 0) || (b.cvss_score || 0) - (a.cvss_score || 0)), [audit, status, kevOnly, xclass, armedOnly]);
   if (!audit) return <><PageHead title="Vulnerabilities" /><Empty title="No assessment open" action={<button className="btn primary" onClick={() => go('audit')}>Start an audit</button>} /></>;
   const vs = audit.vulnerability_summary || {};
   const current = rows.find(r => r.match_id === sel) || rows[0];
@@ -54,13 +58,14 @@ export default function Vulnerabilities() {
         <option value="any">Any exploit class</option><option value="urgent">Critical or High</option><option value="Critical">Critical: known exploited and severe</option>
         <option value="High">High: likely exploited (EPSS) and severe</option><option value="Monitor">Monitor: exploited or likely, lower severity</option><option value="Defer">Defer</option></select>
       <label className="check"><input type="checkbox" checked={kevOnly} onChange={e => setKevOnly(e.target.checked)} />Known exploited only</label>
+      <label className="check"><input type="checkbox" checked={armedOnly} onChange={e => setArmedOnly(e.target.checked)} />Attack module exists</label>
       <span className="muted small">{rows.length} shown</span>
     </div>
     {rows.length ? <div className="master-detail">
       <div className="master">{rows.map(v => <div key={v.match_id + v.device} className={`row ${current?.match_id === v.match_id ? 'active' : ''}`}>
         <button type="button" onClick={() => setSel(v.match_id)}>
           <i className={`mark tone-bg-${STATUS_TONE[v.status]}`} aria-hidden="true" />
-          <span className="row-main"><span className="row-title">{v.vuln_id}{v.kev && <span className="kev">KEV</span>}</span>
+          <span className="row-main"><span className="row-title">{v.vuln_id}{v.kev ? <span className="kev">KEV</span> : v.vulncheck_kev ? <span className="kev" title="VulnCheck KEV">VC KEV</span> : null}{armed(v) && <span className="kev armed" title="Metasploit or Nuclei module">Exploit</span>}</span>
             <span className="row-meta">{v.status_label}, {v.device} {v.version}{v.epss != null ? `, EPSS ${v.epss.toFixed(3)}` : ''}</span></span>
           <span className="row-status">{v.exploit_class && <span className={`xclass tone-${CLASS_TONE[v.exploit_class]}`}>{v.exploit_class}</span>}<b>{v.cvss_score ?? '–'}</b></span>
         </button></div>)}</div>
@@ -90,7 +95,8 @@ function VulnDetail({ v }: { v: VulnMatch & { device: string } }) {
       </dl>
     </header>
     {v.exploit_class && <section><h3>Exploit priority: {v.exploit_class}</h3><p>{v.exploit_class_reason}.</p>
-      <p className="muted small">Critical: known exploited and CVSS 7.0 or higher. High: EPSS (chance of exploitation in the next 30 days) at least 0.088 and CVSS 7.0 or higher. Monitor: exploited or likely but lower severity. Defer: neither signal. Critical and High set a floor of P1 and P2 on the priority.</p></section>}
+      {(v.vulncheck_kev || (v.exploits || []).length > 0) && <p className="small">Exploitation evidence: {[v.kev && 'CISA KEV', v.vulncheck_kev && 'VulnCheck KEV', ...(v.exploits || []).map(x => EXPLOIT_NAME[x] || x)].filter(Boolean).join(', ')}.</p>}
+      <p className="muted small">Critical: known exploited (CISA or VulnCheck KEV) and CVSS 7.0 or higher. High: EPSS (chance of exploitation in the next 30 days) at least 0.088, or a Metasploit or Nuclei module exists, and CVSS 7.0 or higher. Monitor: exploited or likely but lower severity. Defer: neither signal. Critical and High set a floor of P1 and P2 on the priority.</p></section>}
     <section><h3>{v.title}</h3><p>{v.summary}</p>{v.cves.length > 0 && <p className="small">CVE: {v.cves.join(', ')}</p>}</section>
     <section><h3>Why it matched</h3><p>{v.reason}.</p>
       {v.prerequisites.length > 0 && <ul className="prereq">{v.prerequisites.map(p => <li key={p.id}>

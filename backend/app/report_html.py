@@ -257,7 +257,7 @@ def to_html(result: AuditResult) -> str:
     if vrows:
         vbody = "".join(
             f"<tr><td><b>{e(v['status_label'])}</b>{'<br><span class=chip style=color:#b3261e;border-color:currentColor>Known exploited</span>' if v.get('kev') else ''}"
-            f"{'<br><small>Exploit class ' + e(v['exploit_class']) + (', EPSS ' + format(v['epss'], '.3f') if v.get('epss') is not None else '') + '</small>' if v.get('exploit_class') else ''}</td>"
+            f"{'<br><small>Exploit class ' + e(v['exploit_class']) + (', EPSS ' + format(v['epss'], '.3f') if v.get('epss') is not None else '') + (', exploits: ' + e(', '.join(v['exploits'])) if v.get('exploits') else '') + '</small>' if v.get('exploit_class') else ''}</td>"
             f"<td><code>{e(v['vuln_id'])}</code>{'<br><small>' + e(', '.join(v['cves'][:4])) + '</small>' if v.get('cves') and v['cves'] != [v['vuln_id']] else ''}</td>"
             f"<td>{e(v['title'])}<br><small>{e(v['reason'])}</small></td><td class=num>{e(v.get('cvss_score') if v.get('cvss_score') is not None else '–')}</td>"
             f"<td>{e(device_name(d))}<br><small>{e(v['version'])}</small></td><td><small>{e(', '.join(v.get('fixed_versions', [])[:4]) or '–')}</small></td>"

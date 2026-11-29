@@ -1,4 +1,4 @@
-# NetAudit Pro 2.5.0: coverage statement
+# NetAudit Pro 2.6.0: coverage statement
 
 What each platform is assessed for, generated from the engine's own check catalogues. A check that does not apply to a device (feature not configured) is reported as Not applicable; one marked *partial* reports Manual review instead of Pass when it finds nothing, because the configuration alone cannot prove compliance.
 

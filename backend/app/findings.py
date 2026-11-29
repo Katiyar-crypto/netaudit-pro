@@ -44,6 +44,10 @@ def rescore(audit: AuditResult) -> AuditResult:
     for device in audit.files:
         device.risk_score, device.risk_level = score_findings(device.findings)
     audit.risk_score, audit.risk_level = score_findings([f for d in audit.files for f in d.findings])
+    counts = {s: 0 for s in ("Critical", "High", "Medium", "Low", "Informational")}
+    for f in (f for d in audit.files for f in d.findings):       # findings can be added after the run (GEN-004/005)
+        counts[f.severity] = counts.get(f.severity, 0) + 1
+    audit.severity_counts, audit.total_findings = counts, sum(counts.values())
     return audit
 
 

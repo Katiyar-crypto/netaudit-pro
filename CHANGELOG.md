@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.6.0: Open data, exploit evidence and software end-of-life
+
+- **Public exploit evidence per CVE** comes from the MIT-licensed t0sche/cvss-bt data set: VulnCheck KEV, Exploit-DB, Metasploit, Nuclei and proofs of concept on GitHub. Add it with `intel_builder build --exploit-file cvss-bt.csv`.
+  - "Known exploited" now means CISA KEV or VulnCheck KEV.
+  - A Metasploit module or a Nuclei template counts as likely exploitation, alongside EPSS.
+  - Proofs of concept are shown but do not change the class.
+  - The dashboard marks CVEs with a ready-made attack module, and a filter shows only those. Excel, HTML and PDF outputs list the evidence.
+- **Software end-of-life checks** use endoflife.date data (MIT) for IOS XE, FortiOS and PAN-OS. Add the dates with `--eol` (download) or `--eol-dir`; they are signed into the bundle manifest.
+  - GEN-004 (High): the release is past the end of security support.
+  - GEN-005 (Low): maintenance has ended, or security support ends within six months.
+  - Each finding names the source (a Cisco bulletin, the vendor lifecycle page, or a projection) and suggests supported releases, LTS first.
+  - The findings keep their workflow status when vulnerabilities are matched again, and are removed when the active bundle has no lifecycle data.
+  - Matching again from the dashboard now also recomputes risk scores.
+- **Bundle import validation** now keeps the lifecycle section of the manifest.
+- **Content pack 2026-11-29 r2**: NVD, KEV, EPSS, exploit evidence (122 VulnCheck KEV, 143 with a public exploit, 47 with an attack module) and lifecycle dates for 54 releases.
+- **Tests**: `tests/test_v260_open_data.py` (21 tests, all inputs synthetic). 434 backend tests pass.
+
+
 ## v2.5.0: Methods from published research
 
 The method sources, limits and deliberate departures are written up in `docs/RESEARCH.md`.

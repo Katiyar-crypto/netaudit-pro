@@ -238,7 +238,8 @@ async def import_bundle(file: UploadFile = File(...), activate: bool = Form(True
     db.store_bundle({"bundle_id": bundle_id, "bundle_version": str(verified.manifest.get("bundle_version", ""))[:40],
                      "created_at_source": str(verified.manifest.get("created_at", ""))[:40], "imported_by": actor_name(actor),
                      "sha256": verified.sha256, "signer_key_id": verified.signer_key_id,
-                     "manifest": {k: verified.manifest.get(k) for k in ("bundle_version", "created_at", "builder", "records", "sources")}},
+                     "manifest": {**{k: verified.manifest.get(k) for k in ("bundle_version", "created_at", "builder", "records", "sources")},
+                                  "lifecycle": intel.validate_lifecycle(verified.manifest.get("lifecycle"))}},
                     [(vid, fam, rec) for (vid, fam), rec in unique.items()])
     if activate:
         for o in db.list_organizations():
@@ -283,6 +284,7 @@ def rematch(audit_id: str, actor=Depends(AUDIT_WRITERS)):
             audit_service.apply_priority(d)
         audit.vulnerability_summary = audit_service.vulnerability_summary(audit, bundle, notes)
         audit.intel_bundle = {"bundle_id": bundle["bundle_id"], "bundle_version": bundle["bundle_version"]}
+        audit_service.rescore(audit)          # lifecycle findings (GEN-004/005) may have changed
         return audit
     audit = db.mutate_audit(audit_id, mutate)
     db.log_activity(actor_name(actor), "VULN_REMATCH", audit_id, bundle["bundle_id"], organization_id=org)
