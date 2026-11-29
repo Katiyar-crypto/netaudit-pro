@@ -1,0 +1,55 @@
+!Command: show running-config
+!Running configuration last done at: Mon Nov 23 10:12:11 2026
+!Time: Tue Nov 24 09:00:02 2026
+
+version 9.3(10) Bios:version 05.47
+hostname n9k-dc-01
+
+feature telnet
+feature nxapi
+feature bash-shell
+feature bgp
+feature ospf
+feature interface-vlan
+
+no password strength-check
+username admin password 5 $5$KJHGF$abcdefghijklmnopqrstuvwxyz0123456789ABCD  role network-admin
+username backup password 0 Backup123 role network-operator
+ssh key rsa 1024
+nxapi http port 80
+snmp-server user monitor network-operator auth md5 0x1234567890abcdef1234567890abcdef localizedkey
+snmp-server community PublicRO group network-operator
+ntp server 10.99.0.3 use-vrf management
+
+ip access-list ALLOW-ALL
+  10 permit ip any any
+ip access-list copp-system-p-acl-test
+  10 permit ip any any
+
+interface Vlan10
+  no shutdown
+  ip address 10.10.10.1/24
+  ip directed-broadcast
+  ip access-group ALLOW-ALL in
+
+interface Ethernet1/1
+  description uplink
+  no switchport
+  ip address 10.0.0.1/30
+  no shutdown
+
+interface mgmt0
+  vrf member management
+  ip address 10.99.0.21/24
+
+router ospf 1
+  router-id 10.255.0.1
+router bgp 65001
+  router-id 10.255.0.1
+  neighbor 10.0.0.2
+    remote-as 65002
+    address-family ipv4 unicast
+
+line console
+line vty
+  exec-timeout 0

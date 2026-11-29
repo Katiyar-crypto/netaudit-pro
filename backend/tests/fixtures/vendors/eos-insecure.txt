@@ -1,0 +1,41 @@
+! Command: show running-config
+! device: leaf-01 (DCS-7050SX3-48YC8, EOS-4.28.3M)
+!
+! boot system flash:/EOS-4.28.3M.swi
+!
+hostname leaf-01
+!
+snmp-server community PublicRO ro
+!
+username admin privilege 15 role network-admin secret sha512 $6$abcdefgh$ijklmnopqrstuvwxyz0123456789
+username ops privilege 1 nopassword
+aaa root secret sha512 $6$rootroot$abcdefghijklmnopqrstuvwxyz
+!
+management telnet
+   no shutdown
+!
+management api http-commands
+   protocol http
+   no shutdown
+!
+management ssh
+   cipher aes128-cbc aes256-ctr
+   mac hmac-sha1 hmac-sha2-256
+!
+ip access-list PERMIT-ALL
+   10 permit ip any any
+!
+interface Ethernet1
+   no switchport
+   ip address 10.0.1.1/31
+   ip access-group PERMIT-ALL in
+!
+ip routing
+!
+router bgp 65010
+   router-id 10.255.1.1
+   neighbor 10.0.1.0 remote-as 65000
+   neighbor 10.0.1.2 remote-as 65000
+   neighbor 10.0.1.2 password 7 abcdefgh
+!
+end

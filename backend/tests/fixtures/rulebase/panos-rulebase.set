@@ -1,0 +1,27 @@
+set deviceconfig system hostname pa-edge-01
+set deviceconfig system ip-address 10.0.0.2
+set zone untrust network layer3 ethernet1/1
+set zone trust network layer3 ethernet1/2
+set zone dmz network layer3 ethernet1/3
+set address web-srv ip-netmask 10.1.1.10/32
+set address dmz-net ip-netmask 10.1.1.0/24
+set address admin-pc ip-netmask 192.168.10.5
+set address admin-net ip-netmask 192.168.10.0/24
+set address unused-host ip-netmask 10.9.9.9
+set address-group admins static [ admin-net ]
+set service tcp-8443 protocol tcp port 8443
+set service tcp-high protocol tcp port 1-1024
+set service unused-svc protocol tcp port 9999
+set service-group web-ports members [ service-https tcp-8443 ]
+set rulebase security rules block-dmz from untrust to dmz source any destination dmz-net application any service any action deny
+set rulebase security rules allow-web from untrust to dmz source any destination web-srv application any service web-ports action allow
+set rulebase security rules allow-telnet from untrust to trust source any destination 10.2.2.2 application telnet service application-default action allow
+set rulebase security rules admin-ssh from trust to dmz source admins destination any application ssh service application-default action allow
+set rulebase security rules admin-pc-ssh from trust to dmz source admin-pc destination 10.3.3.3 application ssh service application-default action allow
+set rulebase security rules wide-ports from untrust to trust source any destination 10.4.4.4 application any service tcp-high action allow
+set rulebase security rules https-only from untrust to trust source any destination 10.4.4.4 application any service service-https action allow
+set rulebase security rules old-rule from untrust to trust source any destination 10.5.5.5 application any service service-http action allow
+set rulebase security rules old-rule disabled yes
+set rulebase security rules finance-users from trust to untrust source any destination any application any service any source-user [ corp\finance ] action allow
+set rulebase security rules everyone from trust to untrust source any destination any application any service any action allow
+set rulebase security rules deny-all from any to any source any destination any application any service any action deny

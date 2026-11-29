@@ -1,0 +1,73 @@
+: Saved
+:
+: Serial Number: JAD000000AA
+: Hardware:   ASA5516, 8192 MB RAM, CPU Atom C2000 series 2416 MHz, 1 CPU (8 cores)
+:
+ASA Version 9.16(4)19
+!
+hostname asa-edge-01
+domain-name example.lab
+names
+!
+interface GigabitEthernet1/1
+ nameif outside
+ security-level 0
+ ip address 203.0.113.2 255.255.255.248
+!
+interface GigabitEthernet1/2
+ nameif inside
+ security-level 100
+ ip address 10.10.0.1 255.255.255.0
+!
+interface Management1/1
+ management-only
+ nameif management
+ security-level 100
+ ip address 10.99.0.10 255.255.255.0
+!
+ftp mode passive
+object network SRV-WEB
+ host 10.10.0.20
+access-list OUTSIDE-IN extended permit tcp any object SRV-WEB eq https
+access-list INSIDE-OUT extended permit ip any any
+access-group OUTSIDE-IN in interface outside
+access-group INSIDE-OUT in interface inside
+logging buffered informational
+mtu outside 1500
+mtu inside 1500
+failover
+failover lan unit primary
+failover lan interface FOLINK GigabitEthernet1/8
+icmp permit any outside
+no threat-detection basic-threat
+aaa-server TACACS protocol tacacs+
+aaa-server TACACS (inside) host 10.99.0.5
+ key Sup3rSecretTacacsKey
+aaa authentication ssh console LOCAL
+http server enable
+http 0.0.0.0 0.0.0.0 outside
+snmp-server host inside 10.99.0.7 community SnmpPubl1c version 2c
+snmp-server community SnmpPubl1c
+snmp-server group NOAUTHGRP v3 noauth
+crypto ikev1 policy 10
+ authentication pre-share
+ encryption 3des
+ hash md5
+ group 2
+ lifetime 86400
+crypto ipsec ikev1 transform-set LEGACY esp-des esp-md5-hmac
+tunnel-group 198.51.100.9 type ipsec-l2l
+tunnel-group 198.51.100.9 ipsec-attributes
+ ikev1 pre-shared-key VpnSharedK3y!
+telnet 10.10.0.0 255.255.255.0 inside
+telnet timeout 5
+ssh 0.0.0.0 0.0.0.0 outside
+ssh timeout 30
+ssh version 1
+console timeout 0
+ntp server 10.99.0.3
+ssl server-version tlsv1
+ssl cipher tlsv1.2 medium
+username admin password $sha512$5000$abcdefghijklmnop$qrstuvwxyz0123456789 pbkdf2 privilege 15
+password-policy minimum-length 8
+: end

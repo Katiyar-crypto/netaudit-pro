@@ -1,0 +1,211 @@
+=~=~=~=~=~=~=~=~=~=~=~= PuTTY log 2026.11.28 10:15:02 =~=~=~=~=~=~=~=~=~=~=~=
+LAB-EDGE-01#terminal length 0
+LAB-EDGE-01#show running-config
+Building configuration...
+
+Current configuration : 9214 bytes
+!
+! Synthetic configuration written for NetAudit Pro's regression tests.
+! It describes no real device: names, addresses, keys and serials are invented.
+!
+version 17.6
+service timestamps debug datetime msec
+service timestamps log datetime msec
+service password-encryption
+service tcp-keepalives-in
+service tcp-keepalives-out
+platform qfp utilization monitor load 80
+no platform punt-keepalive disable-kernel-core
+!
+hostname LAB-EDGE-01
+!
+boot-start-marker
+boot system flash bootflash:c8000be-universalk9.17.06.06a.SPA.bin
+boot-end-marker
+!
+vrf definition Mgmt-intf
+ address-family ipv4
+ exit-address-family
+!
+logging buffered 64000 informational
+logging console critical
+enable secret 9 $9$Lb3xQmK8vR2tYp$Zk4nWq7eH1sJc9uFd6gTa0yBx5rVm2LoNiPe8QwSt3U
+!
+aaa common-criteria policy LAB-PWPOLICY
+ min-length 8
+ max-length 64
+!
+no aaa new-model
+clock timezone UTC 0 0
+!
+ip domain name lab.example.net
+ip name-server 192.0.2.53
+!
+login on-success log
+!
+license udi pid C8300-1N1S-4T2X sn FXS9999A001
+!
+username netadmin privilege 15 secret 9 $9$Pq8wEr5tYu2iOp$Ab3cDe4fGh5iJk6lMn7oPq8rSt9uVw0xYz1AbCdEfGh
+!
+key chain LAB-EIGRP
+ key 1
+  key-string 7 09604F0B542E120B462D083A2325656162
+ key 2
+  key-string 7 112518075A390E15490839253E3C787044
+!
+interface Loopback0
+ description Router ID
+ ip address 10.255.0.1 255.255.255.255
+!
+interface Loopback100
+ no ip address
+!
+interface GigabitEthernet0/0/0
+ description Internet uplink (documentation addressing)
+ ip address 198.51.100.2 255.255.255.252
+ ip access-group WAN_IN in
+ negotiation auto
+!
+interface GigabitEthernet0/0/1
+ description Campus LAN
+ ip address 10.20.0.1 255.255.255.0
+ ip access-group CAMPUS_IN in
+ negotiation auto
+!
+interface GigabitEthernet0/0/2
+ description Branch EIGRP link
+ ip address 10.30.0.1 255.255.255.252
+ no ip redirects
+ no ip proxy-arp
+ negotiation auto
+!
+interface GigabitEthernet0/0/3
+ description Branch EIGRP link 2
+ ip address 10.30.1.1 255.255.255.252
+ ip authentication mode eigrp 100 md5
+ ip authentication key-chain eigrp 100 LAB-EIGRP
+ no ip redirects
+ no ip proxy-arp
+ negotiation auto
+!
+interface GigabitEthernet0/0/3.657
+ description Retired VLAN
+ encapsulation dot1Q 657
+ ip address 10.40.57.1 255.255.255.0
+ shutdown
+!
+interface GigabitEthernet0/0/3.658
+ description Retired VLAN
+ encapsulation dot1Q 658
+ ip address 10.40.58.1 255.255.255.0
+ shutdown
+!
+interface GigabitEthernet0
+ vrf forwarding Mgmt-intf
+ ip address 192.168.250.10 255.255.255.0
+ negotiation auto
+!
+router eigrp 100
+ network 10.30.0.0 0.0.1.255
+ passive-interface default
+ no passive-interface GigabitEthernet0/0/2
+ no passive-interface GigabitEthernet0/0/3
+!
+router bgp 65010
+ bgp router-id 10.255.0.1
+ bgp log-neighbor-changes
+ neighbor 198.51.100.1 remote-as 64500
+ neighbor 198.51.100.1 description Upstream (documentation ASN)
+ neighbor 198.51.100.1 password 7 0527070D62471D104E
+ !
+ address-family ipv4
+  network 10.20.0.0 mask 255.255.255.0
+  neighbor 198.51.100.1 activate
+  neighbor 198.51.100.1 distribute-list UPSTREAM-ROUTES in
+ exit-address-family
+!
+ip forward-protocol nd
+ip http server
+ip http authentication local
+ip http secure-server
+ip route 0.0.0.0 0.0.0.0 198.51.100.1
+ip route vrf Mgmt-intf 0.0.0.0 0.0.0.0 192.168.250.1
+!
+ip access-list standard UPSTREAM-ROUTES
+ 10 permit 10.30.0.0 0.0.255.255
+ 20 deny   any
+ip access-list standard SNMP
+ 10 permit 192.168.250.0 0.0.0.255
+ip access-list standard OLD-MGMT
+ 10 permit 192.168.99.0 0.0.0.255
+!
+ip access-list extended WAN_IN
+ 10 permit tcp any host 198.51.100.2 eq bgp
+ 20 permit tcp any eq bgp host 198.51.100.2
+ 30 permit icmp any any echo-reply
+ 40 deny   ip 10.0.0.0 0.255.255.255 any
+ 50 deny   ip 172.16.0.0 0.15.255.255 any
+ 60 deny   ip 192.168.0.0 0.0.255.255 any
+ 70 permit tcp any 10.20.0.0 0.0.0.255 established
+ 80 deny   ip any any log
+ip access-list extended CAMPUS_IN
+ 10 permit tcp 10.20.0.0 0.0.0.255 any eq www
+ 20 permit tcp 10.20.0.0 0.0.0.255 any eq 443
+ 30 permit tcp host 10.20.0.15 any eq www
+ 40 permit udp 10.20.0.0 0.0.0.255 host 192.0.2.53 eq domain
+ 50 permit tcp 10.20.0.0 0.0.0.255 any eq telnet
+ 60 permit tcp 10.20.0.0 0.0.0.255 any eq 22
+ 70 deny   tcp host 10.20.0.99 any eq 443
+ 80 permit ip any any
+!
+access-list 10 permit 192.168.250.0 0.0.0.255
+access-list 10 deny   192.168.250.0 0.0.0.255
+access-list 10 deny   any log
+!
+snmp-server community LABSNMP RO SNMP
+snmp-server group LABGROUP v3 noauth
+snmp-server location Lab rack A1
+snmp-server contact noc@lab.example.net
+snmp-server enable traps
+snmp-server host 192.168.250.20 version 2c LABSNMP
+!
+ntp server 192.0.2.123
+!
+banner motd ^C
+Authorised access only. Activity may be monitored.
+^C
+!
+line con 0
+ exec-timeout 15 0
+ stopbits 1
+line aux 0
+line vty 0 4
+ access-class 10 in
+ exec-timeout 60 0
+ login local
+ transport input ssh
+line vty 5 15
+ access-class 10 in
+ exec-timeout 10 0
+ login local
+ transport input ssh
+!
+end
+
+LAB-EDGE-01#show inventory
+NAME: "Chassis", DESCR: "Cisco C8300-1N1S-4T2X Chassis"
+PID: C8300-1N1S-4T2X   , VID: V01  , SN: FXS9999B002
+
+NAME: "module 0", DESCR: "Cisco C8300-1N1S-4T2X Built-In NIM controller"
+PID: C8300-1N1S-4T2X   , VID:      , SN:
+
+LAB-EDGE-01#show ip interface brief
+Interface              IP-Address      OK? Method Status                Protocol
+GigabitEthernet0/0/0   198.51.100.2    YES NVRAM  up                    up
+GigabitEthernet0/0/1   10.20.0.1       YES NVRAM  up                    up
+GigabitEthernet0/0/2   10.30.0.1       YES NVRAM  up                    up
+GigabitEthernet0/0/3   10.30.1.1       YES NVRAM  up                    up
+GigabitEthernet0       192.168.250.10  YES NVRAM  up                    up
+Loopback0              10.255.0.1      YES NVRAM  up                    up
+Loopback100            unassigned      YES unset  up                    up
+LAB-EDGE-01#exit

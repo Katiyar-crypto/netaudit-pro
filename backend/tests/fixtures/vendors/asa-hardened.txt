@@ -1,0 +1,57 @@
+: Saved
+ASA Version 9.18(4)
+!
+hostname asa-core-01
+enable password $sha512$5000$AAAAAAAAAAAAAAAA$BBBBBBBBBBBBBBBBBBBBBB pbkdf2
+!
+interface GigabitEthernet1/1
+ nameif outside
+ security-level 0
+ ip address 203.0.113.2 255.255.255.248
+!
+interface GigabitEthernet1/2
+ nameif inside
+ security-level 100
+ ip address 10.10.0.1 255.255.255.0
+!
+banner login Authorised access only. Activity is monitored.
+access-list OUTSIDE-IN extended permit tcp any host 10.10.0.20 eq https
+access-group OUTSIDE-IN in interface outside
+ip verify reverse-path interface outside
+logging enable
+logging timestamp
+logging host inside 10.99.0.6
+logging trap informational
+icmp permit any echo-reply outside
+aaa-server TACACS protocol tacacs+
+aaa-server TACACS (inside) host 10.99.0.5
+ key <set-elsewhere>
+aaa authentication ssh console TACACS LOCAL
+aaa authentication http console TACACS LOCAL
+http server enable
+http server idle-timeout 10
+http 10.99.0.0 255.255.255.0 inside
+snmp-server group V3GRP v3 priv
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+key config-key password-encryption *****
+password encryption aes
+ssh 10.99.0.0 255.255.255.0 inside
+ssh timeout 10
+ssh version 2
+console timeout 10
+ntp authentication-key 1 sha256 *****
+ntp authenticate
+ntp trusted-key 1
+ntp server 10.99.0.3 key 1
+ntp server 10.99.0.4 key 1
+ssl server-version tlsv1.2
+ssl cipher tlsv1.2 high
+password-policy minimum-length 15
+: end
+sysopt noproxyarp outside
+threat-detection basic-threat
+threat-detection scanning-threat shun

@@ -1,0 +1,43 @@
+set version 23.4R2-S1.3
+set system host-name mx-core-01
+set system root-authentication encrypted-password "$6$abcdefgh$ijklmnopqrstuvwxyz0123456789ABCDEFGHIJ"
+set system login message "Authorised access only. Activity is monitored."
+set system login class ADMIN-10 permissions all
+set system login class ADMIN-10 idle-timeout 10
+set system login user netops uid 2001
+set system login user netops class ADMIN-10
+set system login user netops authentication encrypted-password "$6$abcdefgh$ijklmnopqrstuvwxyz0123456789ABCDEFGHIJ"
+set system login password minimum-length 15
+set system login password format sha512
+set system authentication-order tacplus
+set system authentication-order password
+set system tacplus-server 10.99.0.5 secret "$9$abcdefghij"
+set system services ssh root-login deny
+set system services ssh protocol-version v2
+set system services netconf ssh
+set system syslog host 10.99.0.6 any notice
+set system ntp authentication-key 1 type sha256 value "$9$abcdefg"
+set system ntp trusted-key 1
+set system ntp server 10.99.0.3 key 1
+set system ntp server 10.99.0.4 key 1
+set system no-redirects
+set system ports console log-out-on-disconnect
+set system ports auxiliary disable
+set interfaces ge-0/0/1 unit 0 family inet address 10.20.0.1/24
+set interfaces lo0 unit 0 family inet filter input PROTECT-RE
+set interfaces lo0 unit 0 family inet address 10.255.0.11/32
+set firewall family inet filter PROTECT-RE term MGMT from source-address 10.99.0.0/24
+set firewall family inet filter PROTECT-RE term MGMT then accept
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 authentication md5 1 key "$9$abcdefg"
+set protocols ospf area 0.0.0.0 interface lo0.0 passive
+set protocols bgp group ISP type external
+set protocols bgp group ISP authentication-key "$9$abcdefg"
+set protocols bgp group ISP neighbor 203.0.113.9 peer-as 64500
+set snmp v3 usm local-engine user monitor authentication-sha256 authentication-key "$9$abcdefg"
+set security policies from-zone trust to-zone untrust policy WEB match source-address any
+set security policies from-zone trust to-zone untrust policy WEB match destination-address any
+set security policies from-zone trust to-zone untrust policy WEB match application junos-https
+set security policies from-zone trust to-zone untrust policy WEB then permit
+set security policies from-zone trust to-zone untrust policy WEB then log session-close
+set system services telnet
+deactivate system services telnet

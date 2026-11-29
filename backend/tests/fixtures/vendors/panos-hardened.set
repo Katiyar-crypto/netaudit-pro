@@ -1,0 +1,29 @@
+set deviceconfig system hostname pa-core-01
+set deviceconfig system permitted-ip 10.99.0.0/24
+set deviceconfig system service disable-telnet yes
+set deviceconfig system service disable-http yes
+set deviceconfig system login-banner "Authorised access only. Activity is monitored."
+set deviceconfig system ntp-servers primary-ntp-server ntp-server-address 10.99.0.3
+set deviceconfig system ntp-servers primary-ntp-server authentication-type symmetric-key key-id 1
+set deviceconfig system ntp-servers secondary-ntp-server ntp-server-address 10.99.0.4
+set deviceconfig system ntp-servers secondary-ntp-server authentication-type symmetric-key key-id 1
+set deviceconfig system snmp-setting access-setting version v3 users monitor authpwd -AQ==abc
+set deviceconfig setting management idle-timeout 10
+set deviceconfig setting management admin-lockout failed-attempts 5 lockout-time 15
+set mgt-config password-complexity enabled yes
+set mgt-config password-complexity minimum-length 15
+set mgt-config users netadmin phash $5$abcdefgh$ijklmnopqrstuvwxyz
+set mgt-config users netadmin permissions role-based superuser yes
+set shared log-settings syslog SYSLOG server S1 server 10.99.0.6
+set network profiles interface-management-profile PING-ONLY ping yes
+set zone untrust network layer3 ethernet1/1
+set zone untrust network zone-protection-profile ZP-INTERNET
+set rulebase security rules WEB from trust
+set rulebase security rules WEB to untrust
+set rulebase security rules WEB source 10.20.0.0/24
+set rulebase security rules WEB destination any
+set rulebase security rules WEB application [ web-browsing ssl ]
+set rulebase security rules WEB service application-default
+set rulebase security rules WEB action allow
+set rulebase security rules WEB log-setting default
+set rulebase security rules WEB profile-setting group default

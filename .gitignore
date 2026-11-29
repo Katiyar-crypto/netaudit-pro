@@ -1,0 +1,20 @@
+node_modules/
+/dist/
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+
+backend/data/*.db
+
+# v1.6.0
+backend/data/
+*.db-wal
+*.db-shm
+frontend/*.tsbuildinfo
+
+# v1.7.1
+wheels/
+build/
+dist-exe/
+netaudit-settings.bat
