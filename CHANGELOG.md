@@ -1,5 +1,25 @@
 # Changelog
 
+## v2.5.0: Methods from published research
+
+The method sources, limits and deliberate departures are written up in `docs/RESEARCH.md`.
+
+- **Firewall rule-base anomalies** (Al-Shaer and Hamed's taxonomy) for ASA, PAN-OS and FortiGate:
+  - **Shadowing or redundancy by a combination of earlier rules**: several earlier rules that together match everything a later rule matches. Reported under the existing shadowed and redundant checks (ASA-024/025, PANOS-019/020, FGT-014/015).
+  - **Redundancy to a later, broader rule** with the same action, when no rule between them handles the traffic differently. The evidence notes that removing the rule moves its traffic to the later rule's logging and inspection settings.
+  - **Correlation**: rules that partly overlap with opposite actions, so rule order decides the overlap. New Low checks ASA-032, PANOS-023 and FGT-020.
+  - **Generalizations** are counted in the rule-base summary, not reported. A narrow exception above a broad rule is normal practice.
+  - **Exclusions**: a final catch-all rule takes part in none of the new anomaly types, and unresolved object names never produce a correlation.
+  - **Scan limit**: the pairwise scan covers up to 2,500 rules per rule base and takes about 1 second on a dense, fully overlapping one.
+- **Vulnerability prioritisation by exploit likelihood**, from EPSS (Jacobs et al.) and "Vulnerability Management Chaining" (arXiv 2506.01220):
+  - **Builder**: `intel_builder build --epss-file <file>` (or `--epss` to download) adds each CVE's EPSS probability and percentile to the bundle. It accepts the official FIRST file or a CSV mirror.
+  - **Exploit class** for every relevant match: Critical (KEV and CVSS ≥ 7.0), High (EPSS ≥ 0.088 and CVSS ≥ 7.0), Monitor or Defer. Critical and High set a floor of P1 and P2 on the priority, and EPSS at or above the threshold raises the priority score.
+  - **Dashboard**: EPSS and the class appear on each match. Matches sort by class, KEV, EPSS, then CVSS, and a "fix first" filter shows Critical and High. Excel, HTML and PDF outputs include EPSS and the class.
+  - **Bundles without EPSS** still work: the class then uses KEV only, and the dashboard says so.
+- **Content pack 2026-11-29**: NVD feed of 29 November, KEV catalog 2026.11.27, and EPSS scores for all 3,149 records.
+- **Tests**: `tests/test_v250_research.py` (24 tests, all inputs synthetic). 413 backend tests pass. Both public corpora run with 0 errors and 0 leaks. Only two corpus files change, and both were checked by hand.
+
+
 ## v2.4.1: Fixes found while preparing the public repository
 
 - CISCO-013 no longer reports an ACL as unused when a BGP neighbour uses it (`neighbor <ip> distribute-list <acl> in|out`). Two Batfish corpus configurations lose this false positive.

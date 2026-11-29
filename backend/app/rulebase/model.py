@@ -64,6 +64,16 @@ class AddrSet:
     def is_everything_v4(self) -> bool:
         return self.any or (4, 0, V4_MAX) in self.ranges
 
+    def intersects(self, other: "AddrSet") -> bool | None:
+        """True or False when decidable from resolved ranges; None when unresolved names make it unknown."""
+        if self.empty or other.empty:
+            return False
+        if self.any or other.any:
+            return True
+        if any(v == ov and lo <= ohi and olo <= hi for v, lo, hi in self.ranges for ov, olo, ohi in other.ranges):
+            return True
+        return None if (self.tokens or other.tokens) else False
+
     @property
     def empty(self) -> bool:
         return not self.any and not self.ranges and not self.tokens
@@ -135,6 +145,15 @@ class SvcSet:
             return False
         return all(any(p == op and lo <= olo and ohi <= hi for p, lo, hi in self.items) for op, olo, ohi in other.items)
 
+    def intersects(self, other: "SvcSet") -> bool | None:
+        if self.empty or other.empty:
+            return False
+        if self.any or other.any:
+            return True
+        if any(p == op and lo <= ohi and olo <= hi for p, lo, hi in self.items for op, olo, ohi in other.items):
+            return True
+        return None if (self.tokens or other.tokens) else False
+
     def includes(self, proto: int, port: int) -> bool:
         return self.any or any(p == proto and lo <= port <= hi for p, lo, hi in self.items)
 
@@ -179,6 +198,9 @@ class Tokens:
     def covers(self, other: "Tokens") -> bool:
         return self.any or (not other.any and other.values <= self.values)
 
+    def intersects(self, other: "Tokens") -> bool:
+        return self.any or other.any or bool(self.values & other.values)
+
     def describe(self) -> str:
         return "any" if self.any else ", ".join(sorted(self.values)[:4]) + (f" +{len(self.values) - 4}" if len(self.values) > 4 else "")
 
@@ -208,6 +230,23 @@ class FwRule:
             if not self.extra.get(k, Tokens()).covers(other.extra.get(k, Tokens())):
                 return False
         return self.src.covers(other.src) and self.dst.covers(other.dst) and self.svc.covers(other.svc)
+
+    def covers_tokens(self, other: "FwRule") -> bool:
+        """The non-address dimensions (zones, applications, users...) cover the other rule's."""
+        if not (self.zones_from.covers(other.zones_from) and self.zones_to.covers(other.zones_to) and self.apps.covers(other.apps)):
+            return False
+        return all(self.extra.get(k, Tokens()).covers(other.extra.get(k, Tokens())) for k in set(self.extra) | set(other.extra))
+
+    def intersects(self, other: "FwRule") -> bool | None:
+        """Some packet matches both rules: True, False, or None when unresolved names make it unknown."""
+        if not (self.zones_from.intersects(other.zones_from) and self.zones_to.intersects(other.zones_to) and self.apps.intersects(other.apps)):
+            return False
+        if not all(self.extra.get(k, Tokens()).intersects(other.extra.get(k, Tokens())) for k in set(self.extra) | set(other.extra)):
+            return False
+        parts = (self.src.intersects(other.src), self.dst.intersects(other.dst), self.svc.intersects(other.svc))
+        if False in parts:
+            return False
+        return None if None in parts else True
 
     def describe(self) -> str:
         z = "" if self.zones_from.any and self.zones_to.any else f" {self.zones_from.describe()} -> {self.zones_to.describe()}"
@@ -307,6 +346,134 @@ def coverage(rb: RuleBase) -> list[Coverage]:
                 postings.setdefault((d, t), set()).add(i)
     rb._coverage = out
     return out
+
+
+# ----------------------------------------------------------------------------- anomaly taxonomy
+# Al-Shaer and Hamed's classification of rule-pair anomalies (shadowing, correlation, generalization, redundancy),
+# extended with shadowing by a combination of earlier rules. See docs/RESEARCH.md.
+PAIR_LIMIT = 2500           # pairwise anomaly scan is quadratic; larger rule bases are analysed up to this many rules
+
+
+@dataclass
+class Combination:
+    later: FwRule
+    earlier: list            # the earlier rules that together match everything `later` matches
+    dimension: str           # the dimension (src, dst or svc) split across them
+
+    @property
+    def conflict(self) -> bool:
+        return any(e.action != self.later.action for e in self.earlier)
+
+
+@dataclass
+class Pair:
+    first: FwRule            # earlier in the rule order
+    second: FwRule
+
+
+@dataclass
+class Anomalies:
+    combination: list        # Combination: later rule fully matched by several earlier rules together
+    upward: list             # Pair: `first` is redundant to later, broader `second` (same action, nothing in between differs)
+    correlation: list        # Pair: partial overlap with opposite actions; rule order decides the overlap
+    generalization: list     # Pair: `second` is broader than `first` with the opposite action (usually an intended exception)
+    truncated: bool = False
+
+
+def _catch_all(r: FwRule) -> bool:
+    return r.src.is_everything_v4() and r.dst.is_everything_v4() and r.svc.any and r.zones_from.any and r.zones_to.any and r.apps.any
+
+
+def _overlap(h1, h2) -> bool:
+    return h1[0] <= h2[1] and h2[0] <= h1[1] and h1[2] <= h2[3] and h2[2] <= h1[3] and h1[4] <= h2[5] and h2[4] <= h1[5]
+
+
+def anomalies(rb: RuleBase) -> Anomalies:
+    """Rule-pair anomalies beyond single-rule coverage. Cached on the rule base.
+
+    Only rules whose addresses and services are fully resolved are compared, so an unresolved object name never
+    produces a correlation or generalization claim."""
+    cached = getattr(rb, "_anomalies", None)
+    if cached is not None:
+        return cached
+    active = [r for r in rb.rules if r.enabled and not r.unmodelled]
+    truncated = len(active) > PAIR_LIMIT
+    active = active[:PAIR_LIMIT]
+    covered = {id(c.later) for c in coverage(rb)}
+    hulls = [_addr_hull(r.dst) + _addr_hull(r.src) + _svc_hull(r.svc) for r in active]
+    resolved = [not (r.src.tokens or r.dst.tokens or r.svc.tokens) for r in active]
+    combo, upward, corr, gen = [], [], [], []
+    for i, later in enumerate(active):
+        if later.src.empty or later.dst.empty or later.svc.empty:
+            continue
+        partial = {"src": [], "dst": [], "svc": []}     # earlier rules covering `later` in every dimension but one
+        for j in range(i):
+            if not _overlap(hulls[i], hulls[j]):
+                continue
+            e = active[j]
+            if id(later) not in covered and e.covers_tokens(later):
+                cov = {d: getattr(e, d).covers(getattr(later, d)) for d in ("src", "dst", "svc")}
+                miss = [d for d, ok in cov.items() if not ok]
+                if len(miss) == 1 and getattr(e, miss[0]).intersects(getattr(later, miss[0])):
+                    partial[miss[0]].append(e)
+            if not (resolved[i] and resolved[j]) or id(e) in covered or id(later) in covered:
+                continue
+            if e.covers(later) or not e.intersects(later):
+                continue
+            if later.covers(e):
+                if _catch_all(later):
+                    pass         # every rule is inside the final catch-all; explicit entries above it are kept on purpose
+                elif later.action != e.action:
+                    gen.append(Pair(e, later))
+                elif not any(m.action != e.action and m.intersects(e) is not False for m in active[j + 1:i]):
+                    upward.append(Pair(e, later))
+            elif later.action != e.action and not (_catch_all(later) or _catch_all(e)):
+                corr.append(Pair(e, later))      # a catch-all (for example 'any4 any4') overlaps everything by design
+        if id(later) in covered:
+            continue
+        for d, rules in partial.items():
+            if len(rules) < 2:
+                continue
+            union = getattr(rules[0], d)
+            for r in rules[1:]:
+                union = union.union(getattr(r, d))
+            if union.covers(getattr(later, d)):
+                combo.append(Combination(later, rules, d))
+                break
+    # an earlier rule reported redundant to a later one is reported once, against the nearest later rule
+    seen, up = set(), []
+    for p in upward:
+        if id(p.first) not in seen and id(p.first) not in {id(c.later) for c in combo}:
+            seen.add(id(p.first))
+            up.append(p)
+    result = Anomalies(combo, up, corr, gen, truncated)
+    rb._anomalies = result
+    return result
+
+
+def _short(r: FwRule) -> str:
+    at = f" at line {r.line}" if r.line and f"line {r.line}" not in r.label else ""
+    return f"{r.label}{at} ({r.action})"
+
+
+def evidence_combination(c: Combination) -> tuple[str, int | None]:
+    names = ", ".join(_short(e) for e in c.earlier[:5]) + (f" and {len(c.earlier) - 5} more" if len(c.earlier) > 5 else "")
+    tag = (f"at least one has the opposite action, so {c.later.action} is never applied" if c.conflict
+           else "all have the same action: redundant")
+    return (f"{c.later.label} ({c.later.describe()}) is fully covered by earlier rules taken together, split by {c.dimension}: "
+            f"{names}; {tag}", c.later.line)
+
+
+def evidence_upward(p: Pair) -> tuple[str, int | None]:
+    return (f"{p.first.label} ({p.first.describe()}) is covered by later {_short(p.second)} with the same action, and no rule "
+            f"between them handles this traffic differently; removing it leaves the allow/deny outcome unchanged, but the traffic then "
+            f"takes the later rule's logging and inspection settings",
+            p.first.line)
+
+
+def evidence_correlation(p: Pair) -> tuple[str, int | None]:
+    return (f"{p.second.label} ({p.second.describe()}) partly overlaps earlier {_short(p.first)} ({p.first.describe()}) with the "
+            f"opposite action; for the overlapping traffic the earlier rule's {p.first.action} applies", p.second.line)
 
 
 def risky_from_any(rb: RuleBase) -> list[tuple[FwRule, list[str]]]:

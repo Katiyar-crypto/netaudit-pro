@@ -1,15 +1,15 @@
-# NetAudit Pro 2.4.1: coverage statement
+# NetAudit Pro 2.5.0: coverage statement
 
 What each platform is assessed for, generated from the engine's own check catalogues. A check that does not apply to a device (feature not configured) is reported as Not applicable; one marked *partial* reports Manual review instead of Pass when it finds nothing, because the configuration alone cannot prove compliance.
 
 | Platform | Checks | Partial | Vulnerability matching | Built-in DISA STIG checks |
 |---|---|---|---|---|
 | Cisco IOS | 87 | 0 | IOS (exact release) and IOS XE (exact build and ranges; a release train alone as potentially affected) | 42 NDM + 14 RTR rules |
-| Fortinet FortiGate | 19 | 3 | FortiOS (exact and ranges) | none yet |
-| Cisco ASA | 31 | 2 | exact build; NVD ranges as potentially affected | none yet |
+| Fortinet FortiGate | 20 | 3 | FortiOS (exact and ranges) | none yet |
+| Cisco ASA | 32 | 2 | exact build; NVD ranges as potentially affected | none yet |
 | Cisco NX-OS | 25 | 1 | exact release (dotted or bracketed); NVD ranges and whole-train listings as potentially affected | none yet |
 | Juniper Junos | 22 | 2 | exact release and ranges (R / S releases ordered) | none yet |
-| Palo Alto PAN-OS | 22 | 3 | exact release and ranges, when 'show system info' (sw-version with hotfix) is in the file | none yet |
+| Palo Alto PAN-OS | 23 | 3 | exact release and ranges, when 'show system info' (sw-version with hotfix) is in the file | none yet |
 | Arista EOS | 15 | 0 | exact release and ranges | none yet |
 
 ## Input to collect per platform
@@ -147,7 +147,7 @@ Each device is evaluated against the CIS Benchmark for its platform and release.
 
 ## Fortinet FortiGate
 
-19 checks by domain: Firewall Policy 8, Objects 3, Logging 2, Authentication 2, Administration 1, SNMP 1, Time 1, Management 1.
+20 checks by domain: Firewall Policy 9, Objects 3, Logging 2, Authentication 2, Administration 1, SNMP 1, Time 1, Management 1.
 
 | Check | Title | Domain | Evaluation |
 |---|---|---|---|
@@ -170,10 +170,11 @@ Each device is evaluated against the CIS Benchmark for its platform and release.
 | FGT-017 | Administrator password policy enabled | Authentication | automated |
 | FGT-018 | Pre-login banner enabled | Management | automated |
 | FGT-019 | Administrator lockout of at least 900 seconds after 3 failures | Authentication | automated |
+| FGT-020 | No overlapping policies with opposite actions left to rule order (correlation) | Firewall Policy | automated |
 
 ## Cisco ASA
 
-31 checks by domain: Management Access 5, Threat Protection 4, Firewall Policy 4, Authentication 3, Cryptography 3, SNMP 2, Logging 2, Time 2, Administration 2, Access Control 1, High Availability 1, Object Hygiene 1, Data Plane 1.
+32 checks by domain: Management Access 5, Firewall Policy 5, Threat Protection 4, Authentication 3, Cryptography 3, SNMP 2, Logging 2, Time 2, Administration 2, Access Control 1, High Availability 1, Object Hygiene 1, Data Plane 1.
 
 | Check | Title | Domain | Severity | Evaluation |
 |---|---|---|---|---|
@@ -208,6 +209,7 @@ Each device is evaluated against the CIS Benchmark for its platform and release.
 | ASA-029 | Proxy ARP enabled on internet-facing interfaces | Data Plane | Low | automated |
 | ASA-030 | Scanning-threat detection not enabled | Threat Protection | Low | automated |
 | ASA-031 | Access rule permits traffic to any destination | Firewall Policy | Medium | automated |
+| ASA-032 | Access-list entries overlap with opposite actions (correlation) | Firewall Policy | Low | automated |
 
 ## Cisco NX-OS
 
@@ -272,7 +274,7 @@ Each device is evaluated against the CIS Benchmark for its platform and release.
 
 ## Palo Alto PAN-OS
 
-22 checks by domain: Firewall Policy 6, Management Access 3, Authentication 3, Logging 2, Threat Prevention 2, Time 2, Administration 2, SNMP 1, Object Hygiene 1.
+23 checks by domain: Firewall Policy 7, Management Access 3, Authentication 3, Logging 2, Threat Prevention 2, Time 2, Administration 2, SNMP 1, Object Hygiene 1.
 
 | Check | Title | Domain | Severity | Evaluation |
 |---|---|---|---|---|
@@ -298,6 +300,7 @@ Each device is evaluated against the CIS Benchmark for its platform and release.
 | PANOS-020 | Redundant security rules | Firewall Policy | Low | automated |
 | PANOS-021 | Allow rule opens clear-text or administrative services from any source | Firewall Policy | Medium | automated |
 | PANOS-022 | Address or service objects not referenced | Object Hygiene | Informational | partial |
+| PANOS-023 | Security rules overlap with opposite actions (correlation) | Firewall Policy | Low | automated |
 
 ## Arista EOS
 

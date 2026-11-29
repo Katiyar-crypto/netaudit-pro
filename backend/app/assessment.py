@@ -39,7 +39,7 @@ FAMILY_RULES: dict[str, tuple[str, ...]] = {
     "cisco-routing": ("CISCO-019", "CISCO-020", "CISCO-021", "CISCO-081"),
     "cisco-extended": tuple(f"CISCO-{n:03d}" for n in range(22, 58)),
     "cisco-management": tuple(f"CISCO-{n:03d}" for n in (26, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 83)),
-    "fortigate": tuple(f"FGT-{n:03d}" for n in range(1, 20)),
+    "fortigate": tuple(f"FGT-{n:03d}" for n in range(1, 21)),
     "cisco-hardening": ("CISCO-085", "CISCO-086", "CISCO-087"),
 }
 PLATFORM_FAMILIES = {CISCO_IOS: ("cisco-core", "cisco-acl", "cisco-routing", "cisco-extended", "cisco-management", "cisco-hardening"),
@@ -259,12 +259,14 @@ CRITICALITY = {"Critical": 1.4, "High": 1.2, "Medium": 1.0, "Low": 0.8, "Unassig
 
 
 def priority(severity: str, exposure: str = "unknown", criticality: str = "Unassigned", kev: bool = False,
-             weights: dict | None = None) -> tuple[int, str, list[dict]]:
+             weights: dict | None = None, epss: float | None = None, epss_percentile: float | None = None) -> tuple[int, str, list[dict]]:
     w = weights or {}
     base = w.get("severity", SEVERITY_BASE).get(severity, 0)
     exp = w.get("exposure", EXPOSURE).get(exposure or "unknown", 1.0)
     crit = w.get("criticality", CRITICALITY).get(criticality or "Unassigned", 1.0)
-    exploit = 1.5 if kev else 1.0
+    from .intel import EPSS_THRESHOLD
+    likely = epss is not None and epss >= EPSS_THRESHOLD
+    exploit = 1.5 if kev else 1.3 if likely else 1.0
     score = max(0, min(100, round(base * exp * crit * exploit)))
     band = "P1" if score >= 75 else "P2" if score >= 50 else "P3" if score >= 25 else "P4"
     factors = [{"name": "severity", "value": severity, "weight": base},
@@ -272,6 +274,10 @@ def priority(severity: str, exposure: str = "unknown", criticality: str = "Unass
                {"name": "business criticality", "value": criticality or "Unassigned", "weight": crit}]
     if kev:
         factors.append({"name": "known exploited (CISA KEV)", "value": "yes", "weight": exploit})
+    if epss is not None:
+        pct = f", {round(epss_percentile * 100)}th percentile" if epss_percentile is not None else ""
+        factors.append({"name": "exploit prediction (EPSS, 30 days)", "value": f"{epss:.3f}{pct}",
+                        "weight": exploit if likely and not kev else 1.0})
     return score, band, factors
 
 

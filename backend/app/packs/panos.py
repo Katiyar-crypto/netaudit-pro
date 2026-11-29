@@ -141,6 +141,11 @@ def c_rb_shadowed(ctx):
     return shadowed(_rb(ctx))
 
 
+def c_rb_correlated(ctx):
+    from ..rulebase import correlated
+    return correlated(_rb(ctx))
+
+
 def c_rb_redundant(ctx):
     from ..rulebase import redundant
     return redundant(_rb(ctx))
@@ -335,6 +340,14 @@ RULES = [
          c_rb_unused, applies=r"address|service", implementation="partial",
          fix=("Delete unused objects.", lambda f: [f"delete {e}" for e in f.evidence], False,
               "Panorama-pushed rules and shared objects used by other devices are not visible in a single firewall's file.")),
+    # ---- added in v2.5 from the firewall anomaly literature (docs/RESEARCH.md)
+    Rule("PANOS-023", "Security rules overlap with opposite actions (correlation)", "Low", "Firewall Policy", "PANOS-POL-009",
+         "{n} security rule(s) partly overlap an earlier rule with the opposite action, so the rule order decides the overlapping traffic.",
+         "The outcome for the overlapping traffic depends on rule order rather than an explicit decision, and reordering changes it.",
+         "For each pair, decide the intended action for the overlap and add a narrower rule above both that states it.",
+         c_rb_correlated, applies=r"security|<security>",
+         fix=("Make the order explicit.", ['set rulebase security rules "<NARROWER-RULE>" ...', 'move rulebase security rules "<NARROWER-RULE>" before "<EARLIER-RULE>"'],
+              True, "Moving a rule changes which action applies to the overlapping traffic. Decide the intended action first.")),
 ]
 
 PACK = Pack(vendor=PANOS, family="paloalto-panos", prefix="PANOS", os_name="PAN-OS", rules=RULES,

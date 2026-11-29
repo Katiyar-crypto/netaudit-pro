@@ -13,7 +13,7 @@ These are taken from an audit of the sample configurations in `samples/` and the
 | | |
 |---|---|
 | ![Findings list with evidence lines, recommended action and suggested commands](docs/screenshots/02-findings.png) | ![Vulnerabilities matched offline against a signed NVD/KEV bundle](docs/screenshots/03-vulnerabilities.png) |
-| **Findings**: evidence with line numbers, why it matters, and suggested fix commands | **Vulnerabilities**: CVEs matched to the exact software version, with known-exploited (KEV) flags |
+| **Findings**: evidence with line numbers, why it matters, and suggested fix commands | **Vulnerabilities**: CVEs matched to the exact software version, ranked by exploit class (KEV, EPSS, CVSS) |
 | ![CIS Benchmark results for an IOS XE router](docs/screenshots/04-cis-benchmark.png) | ![Per-device fix scripts](docs/screenshots/05-remediation.png) |
 | **CIS Benchmark**: a result and reason for every recommendation | **Remediation**: one reviewed fix script per device |
 | ![Device inventory with risk scores](docs/screenshots/06-devices.png) | ![Upload screen for a new audit](docs/screenshots/07-new-audit.png) |
@@ -36,16 +36,18 @@ Other platforms are recognised but not yet audited: IOS XR, F5 BIG-IP, Cumulus, 
 ## What it does
 
 - **Parses each configuration properly, not by keyword search.** IOS blocks, interfaces and lines are read in context, as are the FortiOS `config/edit/set` tree, Junos hierarchical and `set` formats, and PAN-OS XML and `set` formats. It accepts terminal session logs (PuTTY, SecureCRT) as they are, and audits only the configuration part of them.
-- **Firewall rule-base analysis** for ASA, PAN-OS and FortiGate. Addresses and services are resolved through the device's own objects into ranges, which shows:
-  - rules that never apply because an earlier rule covers them;
-  - redundant rules;
+- **Firewall rule-base analysis** for ASA, PAN-OS and FortiGate. Addresses and services are resolved through the device's own objects into ranges. The full anomaly taxonomy from the research literature is checked ([docs/RESEARCH.md](docs/RESEARCH.md)), which shows:
+  - rules that never apply because one earlier rule, or several earlier rules together, cover them;
+  - redundant rules, including rules made unnecessary by a later, broader rule;
+  - rules that partly overlap with opposite actions, so rule order decides the outcome (correlation);
   - clear-text or administration services open to any source;
   - unused objects.
 - **Cisco ACL analysis.** Each ACL entry is modelled exactly. Only ACLs bound to interfaces are treated as traffic filters, so route filters and management ACLs are never reported as opening services.
 - **Credentials are checked without being revealed.** Type 7 passwords are decoded in memory to test their strength and to spot well-known defaults. Secrets are masked in all evidence, reports and exports.
 - **CIS Benchmarks** for every audited platform except classic IOS. Each recommendation gets Pass, Fail, Not applicable or Manual review, with the lines it rests on.
 - **DISA STIG** checks for Cisco IOS / IOS XE (NDM and RTR), plus import and export of STIG checklists.
-- **Offline vulnerability intelligence.** A signed bundle is built from NVD, CISA KEV and optionally Cisco openVuln, on a connected computer, then imported. CVEs are matched against the exact software version, and feature prerequisites are checked against the configuration.
+- **Offline vulnerability intelligence.** A signed bundle is built from NVD, CISA KEV, FIRST EPSS and optionally Cisco openVuln, on a connected computer, then imported. CVEs are matched against the exact software version, and feature prerequisites are checked against the configuration.
+- **Exploit-likelihood prioritisation.** Each matched CVE gets an exploit class from CISA KEV, EPSS and CVSS: Critical, High, Monitor or Defer. The method follows published vulnerability-management research. On the sample devices, 7 of 429 matches come out as "fix first".
 - **Workflow**: finding status, owner, notes, suppressions with expiry, re-test comparison, priority (P1–P4), device inventory and risk history.
 - **Reports** in HTML, PDF, Excel and CSV, plus a fix-command script per device.
 - **Optional sign-in** with Admin, Auditor, Reviewer and Viewer roles, organisations, TOTP two-factor and a tamper-evident activity log.
@@ -91,14 +93,14 @@ Then build a vulnerability bundle and import it under **Settings > Vulnerability
 cd backend
 python -m app.intel_builder keygen --out keys/
 python -m app.intel_builder build --key keys/netaudit-intel-private.pem --out netaudit-intel.zip \
-    --nvd-feed CVE-all.json.xz --kev-file known_exploited_vulnerabilities.json
+    --nvd-feed CVE-all.json.xz --kev-file known_exploited_vulnerabilities.json --epss-file epss_scores-current.csv.gz
 ```
 
-The NVD feed is the `CVE-all.json.xz` file from [fkie-cad/nvd-json-data-feeds](https://github.com/fkie-cad/nvd-json-data-feeds), and the KEV file comes from [cisagov/kev-data](https://github.com/cisagov/kev-data). Keep the private key out of the repository.
+The NVD feed is the `CVE-all.json.xz` file from [fkie-cad/nvd-json-data-feeds](https://github.com/fkie-cad/nvd-json-data-feeds), and the KEV file comes from [cisagov/kev-data](https://github.com/cisagov/kev-data). The EPSS file is FIRST's daily `epss_scores-current.csv.gz` from epss.empiricalsecurity.com; it is optional, and any CSV with `cve` and `epss` columns also works. Keep the private key out of the repository.
 
 ## How it is tested
 
-- **377 backend tests.** Every built-in check has a must-fire and a must-not-fire case. Further tests check that no secret appears in any report format, that line numbers are right, that CIS results are right, and that database migrations work. All test inputs are synthetic.
+- **401 backend tests.** Every built-in check has a must-fire and a must-not-fire case. Further tests check that no secret appears in any report format, that line numbers are right, that CIS results are right, and that database migrations work. All test inputs are synthetic.
 - **3,367 public configurations** from nine projects (Batfish, Arista AVD, Cisco CML labs, NAPALM, Containerlab and others) are run before each release, looking for crashes, secret leaks and wrong platform detection. See [docs/CORPUS.md](docs/CORPUS.md) and [`tools/public-corpus/`](tools/public-corpus).
 - **Side-by-side with Titania Nipper** on the same public configurations: every Nipper finding was scored against NetAudit, and both tools' errors were checked against the configuration files. See [docs/NIPPER-COMPARISON.md](docs/NIPPER-COMPARISON.md).
 
@@ -131,7 +133,7 @@ backend/            FastAPI service, parsers, rule packs, CIS/STIG engines, vuln
   tests/            test suite and synthetic fixtures
 frontend/           React + TypeScript dashboard (dist/ is the built copy served by the backend)
 samples/            one example configuration per platform
-docs/               user guide, coverage statement, corpus and comparison write-ups
+docs/               user guide, coverage statement, research notes, corpus and comparison write-ups
 tools/              Windows executable build, offline wheel download, public-corpus scripts
 ```
 

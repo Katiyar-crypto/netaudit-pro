@@ -87,12 +87,13 @@ def to_xlsx(result: AuditResult) -> bytes:
             for cell in row:
                 cell.alignment = Alignment(wrap_text=True, vertical="top")
     sheet("Vulnerabilities", ["Match ID", "Device", "Version", "Advisory", "CVEs", "Title", "Status", "Basis", "CVSS", "Known exploited",
-                              "Fixed in", "Priority", "Workflow", "Analyst note", "Bundle"],
+                              "EPSS", "EPSS percentile", "Exploit class", "Fixed in", "Priority", "Workflow", "Analyst note", "Bundle"],
           [[v["match_id"], d.hostname or d.filename, v["version"], v["vuln_id"], ", ".join(v.get("cves", [])), v["title"], v["status_label"],
-            v["reason"], v.get("cvss_score"), "Yes" if v.get("kev") else "No", ", ".join(v.get("fixed_versions", [])),
+            v["reason"], v.get("cvss_score"), "Yes" if v.get("kev") else "No", v.get("epss"), v.get("epss_percentile"), v.get("exploit_class", ""),
+            ", ".join(v.get("fixed_versions", [])),
             v.get("priority_band", ""), v.get("workflow_status", "Open"), v.get("analyst_note", ""), v.get("bundle_version", "")]
            for d in result.files for v in d.vulnerabilities],
-          [16, 22, 12, 26, 24, 50, 22, 50, 8, 10, 24, 10, 14, 30, 16])
+          [16, 22, 12, 26, 24, 50, 22, 50, 8, 10, 8, 10, 12, 24, 10, 14, 30, 16])
     sheet("Rule Results", ["Device", "Rule ID", "Outcome", "Findings", "Reason"],
           [[d.hostname or d.filename, r["rule_id"], r["outcome"], r["findings"], r["reason"]] for d in result.files for r in d.rule_results],
           [24, 12, 16, 10, 80])

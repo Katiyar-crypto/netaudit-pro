@@ -52,8 +52,16 @@ def apply_priority(device: DeviceSummary) -> None:
     for v in device.vulnerabilities:
         sev = v["severity"] if v["severity"] in SEVERITY_ORDER else "Medium"
         weight = 1.0 if v["status"] in ("affected", "potentially_affected") else 0.5
-        score, band, factors = priority(sev, device.exposure, device.criticality, kev=v["kev"])
-        v["priority_score"], v["priority_band"], v["priority_factors"] = round(score * weight), band, factors
+        score, band, factors = priority(sev, device.exposure, device.criticality, kev=v["kev"],
+                                        epss=v.get("epss"), epss_percentile=v.get("epss_percentile"))
+        score = round(score * weight)
+        # Exploit-likelihood chaining sets a floor: Critical class is at least P1, High at least P2 (docs/RESEARCH.md).
+        floor = {"Critical": 75, "High": 50}.get(v.get("exploit_class", ""), 0) if weight == 1.0 else 0
+        if score < floor:
+            score = floor
+            factors.append({"name": "exploit class", "value": v["exploit_class"], "weight": f"floor {floor}"})
+        band = "P1" if score >= 75 else "P2" if score >= 50 else "P3" if score >= 25 else "P4"
+        v["priority_score"], v["priority_band"], v["priority_factors"] = score, band, factors
 
 
 def match_vulnerabilities(device: DeviceSummary, raw: str, bundle: dict | None) -> str:
@@ -81,6 +89,8 @@ def vulnerability_summary(audit: AuditResult, bundle: dict | None, notes: list[s
         by_status[v["status"]] = by_status.get(v["status"], 0) + 1
     return {"matched": len(allm), "kev": sum(1 for v in allm if v["kev"]),
             "critical": sum(1 for v in allm if (v["cvss_score"] or 0) >= 9), "by_status": by_status,
+            "by_exploit_class": {c: sum(1 for v in allm if v.get("exploit_class") == c) for c in ("Critical", "High", "Monitor", "Defer")},
+            "epss_scored": sum(1 for v in allm if v.get("epss") is not None),
             "bundle_id": bundle["bundle_id"] if bundle else "", "bundle_version": bundle["bundle_version"] if bundle else "",
             "bundle_created": bundle["created_at_source"] if bundle else "", "notes": [n for n in notes if n],
             "evaluated": bool(bundle)}

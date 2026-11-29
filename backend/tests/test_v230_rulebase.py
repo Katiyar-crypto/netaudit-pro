@@ -99,7 +99,8 @@ def test_asa_hardened_fixture_has_no_rulebase_conflicts():
 def test_panos_rulebase_findings():
     f = _findings("panos-rulebase.set")
     assert [e.split(" (")[0] for e in _ids(f, "PANOS-019")[0].evidence] == ["rule 'allow-web'"]
-    assert [e.split(" (")[0] for e in _ids(f, "PANOS-020")[0].evidence] == ["rule 'admin-pc-ssh'", "rule 'https-only'"]
+    assert [e.split(" (")[0] for e in _ids(f, "PANOS-020")[0].evidence] == ["rule 'admin-pc-ssh'", "rule 'https-only'", "rule 'finance-users'"]
+    assert "covered by later rule 'everyone'" in _ids(f, "PANOS-020")[0].evidence[2]      # v2.5: redundant to a later, broader rule
     assert [e.split(" (")[0] for e in _ids(f, "PANOS-021")[0].evidence] == ["rule 'allow-telnet'", "rule 'wide-ports'"]
     assert _ids(f, "PANOS-022")[0].evidence == ["address unused-host", "service unused-svc"]
 
@@ -137,7 +138,7 @@ def test_panos_hardened_fixture_has_no_rulebase_conflicts():
 def test_fortigate_rulebase_findings():
     f = _findings("fortigate-rulebase.conf")
     assert [x.section for x in _ids(f, "FGT-014")] == ["policy 11"]
-    assert [x.section for x in _ids(f, "FGT-015")] == ["policy 14", "policy 16", "policy 17"]
+    assert [x.section for x in _ids(f, "FGT-015")] == ["policy 14", "policy 16", "policy 17", "policy 12"]   # 12: redundant to later 15 (v2.5)
     assert [x.section for x in _ids(f, "FGT-016")] == ["policy 12", "policy 15"]
     assert "Earlier policy ID: 10" in _ids(f, "FGT-014")[0].evidence[0]
 

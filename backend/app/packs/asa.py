@@ -212,6 +212,11 @@ def c_rb_open_dst(ctx):
     return open_destination(_rb(ctx))
 
 
+def c_rb_correlated(ctx):
+    from ..rulebase import correlated
+    return correlated(_rb(ctx))
+
+
 def c_rb_unused(ctx):
     from ..rulebase import asa as rb_asa
     return rb_asa.unused_objects(ctx.raw)
@@ -386,6 +391,13 @@ RULES = [
          fix=("Restrict the source.", ["access-list <ACL> line <N> extended permit tcp <SOURCE> <MASK> host <SERVER> eq <PORT>",
                                        "no access-list <ACL> extended permit tcp any host <SERVER> eq <PORT>"], True,
               "Add the restricted entry before removing the open one.")),
+    # ---- added in v2.5 from the firewall anomaly literature (docs/RESEARCH.md)
+    Rule("ASA-032", "Access-list entries overlap with opposite actions (correlation)", "Low", "Firewall Policy", "ASA-ACL-006",
+         "{n} access-list entr(ies) partly overlap an earlier entry with the opposite action, so the entry order decides the overlapping traffic.",
+         "The outcome for the overlapping traffic depends on rule order rather than an explicit decision, and reordering the list changes it.",
+         "For each pair, decide the intended action for the overlap and add a narrower entry above both that states it.",
+         c_rb_correlated, applies=_EXT_ACL, fix=("Make the order explicit.", ["show access-list <ACL>", "access-list <ACL> line <N> extended <NARROWER-ENTRY>"], True,
+              "Moving an entry changes which action applies to the overlapping traffic. Decide the intended action first.")),
     # ---- added in v2.4 after the Nipper comparison (docs/NIPPER-COMPARISON.md)
     Rule("ASA-031", "Access rule permits traffic to any destination", "Medium", "Firewall Policy", "ASA-ACL-005",
          "{n} permit entr(ies) in interface access lists allow traffic to any destination address.",

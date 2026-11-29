@@ -520,7 +520,7 @@ def _forti_admin_hardening(cfg: ParsedConfig) -> list[Finding]:
 def _forti_rulebase_findings(cfg: ParsedConfig, already: set[str]) -> list[Finding]:
     """FGT-014/015/016 from the range-based rule-base engine (app/rulebase). Policies FGT-010 already reports by
     object name are skipped, so each covered policy is reported once."""
-    from .rulebase import _names as _rb_names, coverage, fortios, risky_from_any
+    from .rulebase import _names as _rb_names, anomalies, coverage, fortios, risky_from_any
     out = []
     for rb in fortios.build(cfg):
         blocked = set()
@@ -548,6 +548,49 @@ def _forti_rulebase_findings(cfg: ParsedConfig, already: set[str]) -> list[Findi
                     f"Every address and service this policy matches is already matched by earlier policy {earlier.raw} with the same action.",
                     "Redundant policies make the rule base longer and harder to review.",
                     "Delete the redundant policy after confirming its hit count is zero.", pair, later.label))
+        an = anomalies(rb)
+        act = lambda r: "accept" if r.action == "allow" else "deny"
+        for c in an.combination:
+            if c.later.label in already:
+                continue
+            ids = ", ".join(e.raw for e in c.earlier[:8]) + (f" and {len(c.earlier) - 8} more" if len(c.earlier) > 8 else "")
+            ev = [f"Earlier policy ID: {e.raw} (action: {act(e)}; {e.describe()})" for e in c.earlier[:8]] + \
+                 [f"Later policy ID: {c.later.raw} (action: {act(c.later)}; {c.later.describe()})", f"Split by: {c.dimension}"]
+            if c.conflict:
+                if any(e.action == "deny" for e in c.earlier):
+                    blocked.add(id(c.later))
+                out.append(_finding("FGT-014", "Firewall policy never applied: covered by earlier policies with the opposite action", "Medium",
+                    "Firewall Policy",
+                    f"Every address and service this policy matches is already matched by earlier policies {ids} taken together, and at least one "
+                    f"has the opposite action, so this policy's {act(c.later)} never applies.",
+                    "Traffic the policy was written to accept is denied, or traffic it was written to deny is accepted.",
+                    "Decide which action is intended, then move this policy above the earlier ones or delete it. Check hit counts first.",
+                    ev, c.later.label))
+            else:
+                out.append(_finding("FGT-015", "Redundant firewall policy: covered by earlier policies with the same action", "Low",
+                    "Firewall Policy",
+                    f"Every address and service this policy matches is already matched by earlier policies {ids} taken together, all with the same action.",
+                    "Redundant policies make the rule base longer and harder to review.",
+                    "Delete the redundant policy after confirming its hit count is zero.", ev, c.later.label))
+        for p in an.upward:
+            if p.first.label in already:
+                continue
+            out.append(_finding("FGT-015", "Redundant firewall policy: covered by a later policy with the same action", "Low",
+                "Firewall Policy",
+                f"Policy {p.first.raw} is covered by later policy {p.second.raw}, which has the same action, and no policy between them handles "
+                f"this traffic differently. Removing {p.first.raw} leaves the policy outcome unchanged.",
+                "Redundant policies make the rule base longer and harder to review.",
+                "Delete the redundant policy after confirming its hit count and comparing its logging and security profiles with the later policy.",
+                [f"Redundant policy ID: {p.first.raw} (action: {act(p.first)}; {p.first.describe()})",
+                 f"Later covering policy ID: {p.second.raw} (action: {act(p.second)}; {p.second.describe()})"], p.first.label))
+        for p in an.correlation:
+            out.append(_finding("FGT-020", "Firewall policies overlap with opposite actions (correlation)", "Low", "Firewall Policy",
+                f"Policy {p.second.raw} partly overlaps earlier policy {p.first.raw}, which has the opposite action. For the overlapping traffic "
+                f"the earlier policy's {act(p.first)} applies, decided by policy order.",
+                "The outcome for the overlapping traffic depends on policy order rather than an explicit decision, and reordering changes it.",
+                "Decide the intended action for the overlap and add a narrower policy above both that states it.",
+                [f"Earlier policy ID: {p.first.raw} (action: {act(p.first)}; {p.first.describe()})",
+                 f"Later policy ID: {p.second.raw} (action: {act(p.second)}; {p.second.describe()})"], p.second.label))
         for r, names in risky_from_any(rb):
             if id(r) in blocked:
                 continue

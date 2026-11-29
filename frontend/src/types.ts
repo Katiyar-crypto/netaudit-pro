@@ -19,6 +19,8 @@ export type VulnMatch = {
   os_family: string; version: string; status: string; status_label: string; reason: string;
   prerequisites: { id: string; label: string; result: boolean | null; note?: string }[]; fixed_versions: string[];
   bundle_version: string; workflow_status: string; analyst_note: string; priority_score?: number; priority_band?: string;
+  epss?: number | null; epss_percentile?: number | null; exploit_class?: string; exploit_class_reason?: string;
+  priority_factors?: { name: string; value: string; weight: number | string }[];
 };
 export type CoverageControl = { control_id: string; domain: string; title: string; rule_id?: string | null; status: string; reason: string };
 export type Device = {
@@ -31,7 +33,7 @@ export type Audit = {
   severity_counts: Record<string, number>; risk_score: number; risk_level: string; compliance_summary: Record<string, number>;
   benchmark_summary?: Record<string, any>; project_id?: string; engine_version?: string;
   rule_outcomes?: Record<string, number>; errors?: string[]; intel_bundle?: { bundle_id?: string; bundle_version?: string };
-  vulnerability_summary?: { matched?: number; kev?: number; critical?: number; by_status?: Record<string, number>; evaluated?: boolean;
+  vulnerability_summary?: { matched?: number; kev?: number; critical?: number; by_status?: Record<string, number>; by_exploit_class?: Record<string, number>; epss_scored?: number; evaluated?: boolean;
     bundle_version?: string; bundle_created?: string; notes?: string[] };
   coverage_summary?: { total_controls: number; applicable_controls: number; assessed_controls: number; coverage_percent: number;
     counts: Record<string, number>; domains: Record<string, Record<string, number>>; disclaimer?: string };

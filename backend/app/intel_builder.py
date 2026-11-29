@@ -299,6 +299,68 @@ def apply_kev(records: list[dict], kev: dict) -> int:
     return n
 
 
+# --------------------------------------------------------------------------- EPSS (FIRST Exploit Prediction Scoring System)
+EPSS_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
+
+
+def load_epss(path: str | Path) -> tuple[dict[str, tuple[float, float | None]], dict]:
+    """Read EPSS scores from the official daily CSV (gzip or plain, with its '#model_version:...,score_date:...' line)
+    or from a mirror CSV that has 'cve' and 'epss' columns (for example github.com/t0sche/cvss-bt).
+    Returns {CVE: (probability, percentile)} and metadata. A missing percentile is computed from the file itself."""
+    import csv
+    import gzip
+    import io
+    p = Path(path)
+    data = p.read_bytes()
+    if data[:2] == b"\x1f\x8b":
+        data = gzip.decompress(data)
+    text = data.decode("utf-8", errors="replace")
+    meta = {"file": p.name}
+    lines = text.splitlines()
+    if lines and lines[0].startswith("#"):
+        for part in lines[0].lstrip("#").split(","):
+            if ":" in part:
+                k, v = part.split(":", 1)
+                meta[k.strip()] = v.strip()
+        lines = lines[1:]
+    reader = csv.DictReader(io.StringIO("\n".join(lines)))
+    cols = {c.lower(): c for c in (reader.fieldnames or [])}
+    if "cve" not in cols or "epss" not in cols:
+        raise SystemExit(f"{p.name}: expected 'cve' and 'epss' columns, found {reader.fieldnames}")
+    pc = cols.get("percentile")
+    scores: dict[str, tuple[float, float | None]] = {}
+    for row in reader:
+        cve, raw = (row.get(cols["cve"]) or "").strip().upper(), (row.get(cols["epss"]) or "").strip()
+        if not cve.startswith("CVE-") or not raw:
+            continue
+        try:
+            val = float(raw)
+            pct = float(row[pc]) if pc and row.get(pc) else None
+        except ValueError:
+            continue
+        if 0.0 <= val <= 1.0:
+            scores[cve] = (val, pct)
+    if scores and pc is None:
+        ordered = sorted(v for v, _ in scores.values())
+        import bisect
+        n = len(ordered)
+        scores = {c: (v, bisect.bisect_right(ordered, v) / n) for c, (v, _) in scores.items()}
+        meta["percentile"] = "computed from this file"
+    meta["cves"] = len(scores)
+    return scores, meta
+
+
+def apply_epss(records: list[dict], scores: dict[str, tuple[float, float | None]]) -> int:
+    """Set each record's EPSS to the highest score among its CVEs. Returns the number of records scored."""
+    n = 0
+    for r in records:
+        best = max((scores[c] for c in (r.get("cves") or [r["id"]]) if c in scores), default=None, key=lambda x: x[0])
+        if best:
+            r["epss"], r["epss_percentile"] = round(best[0], 5), (round(best[1], 5) if best[1] is not None else None)
+            n += 1
+    return n
+
+
 # --------------------------------------------------------------------------- Cisco openVuln
 def cisco_records(client_id: str, client_secret: str, versions: dict[str, list[str]], fetch=_get,
                   token_url: str = CISCO_TOKEN_URL) -> list[dict]:
@@ -374,6 +436,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="with --nvd-feed: OS families to include (default: all supported)")
     b.add_argument("--kev", action="store_true", help="download the CISA KEV catalog")
     b.add_argument("--kev-file", help="CISA KEV catalog JSON already downloaded (cisa.gov or github.com/cisagov/kev-data)")
+    b.add_argument("--epss", action="store_true", help=f"download today's EPSS scores ({EPSS_URL})")
+    b.add_argument("--epss-file", help="EPSS scores already downloaded: the official epss_scores-*.csv.gz, or a CSV with cve and epss columns")
     b.add_argument("--cisco-client-id")
     b.add_argument("--cisco-client-secret")
     b.add_argument("--cisco-versions", help="file with lines '<family> <version>', e.g. 'ios-xe 17.6.6a'")
@@ -431,6 +495,16 @@ def main(argv: list[str] | None = None) -> int:
         n = apply_kev(records, kev)
         sources.append({"name": "CISA KEV", "catalog_version": kev.get("catalogVersion", ""), "matched": n,
                         "file": Path(args.kev_file).name if args.kev_file else KEV_URL, "retrieved_at": datetime.now(timezone.utc).isoformat()})
+    if args.epss or args.epss_file:
+        src = args.epss_file
+        if not src:
+            import tempfile
+            src = str(Path(tempfile.mkdtemp()) / "epss_scores-current.csv.gz")
+            with urllib.request.urlopen(EPSS_URL, timeout=120) as resp:   # noqa: S310 (fixed https URL)
+                Path(src).write_bytes(resp.read())
+        scores, meta = load_epss(src)
+        n = apply_epss(records, scores)
+        sources.append({"name": "FIRST EPSS", **meta, "matched": n, "retrieved_at": datetime.now(timezone.utc).isoformat()})
     if not records:
         raise SystemExit("No records collected; give --nvd-feed, --nvd-cpe and/or Cisco options.")
     Path(args.out).write_bytes(make_bundle(records, pem, sources))
@@ -439,7 +513,9 @@ def main(argv: list[str] | None = None) -> int:
         for a in r["affected"]:
             by_family[a["os_family"]] = by_family.get(a["os_family"], 0) + 1
     kev_n = sum(1 for r in records if r.get("kev"))
-    print(f"Wrote {args.out} with {len(records)} records ({', '.join(f'{k} {v}' for k, v in sorted(by_family.items()))}; {kev_n} known exploited).")
+    epss_n = sum(1 for r in records if r.get("epss") is not None)
+    print(f"Wrote {args.out} with {len(records)} records ({', '.join(f'{k} {v}' for k, v in sorted(by_family.items()))}; "
+          f"{kev_n} known exploited; {epss_n} with an EPSS score).")
     return 0
 
 

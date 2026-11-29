@@ -413,6 +413,10 @@ main > section + section { border-top: 1px solid var(--rule); padding-top: 26px;
 .ev-line.hit { background: var(--accent-wash); box-shadow: inset 3px 0 0 var(--accent); }
 .source-view { border: 1px solid var(--rule); border-radius: var(--radius-lg); padding: 12px 14px; margin: 10px 0 6px; background: var(--surface); }
 .source-view .source { max-height: 360px; overflow-y: auto; }
+.xclass { display: inline-block; margin-right: 8px; font-size: 11px; font-weight: 600; border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; line-height: 16px; }
+.xclass.tone-bad { color: var(--crit); }
+.xclass.tone-warn { color: var(--high, #c2410c); }
+.xclass.tone-muted { color: var(--muted, #6b7280); }
 .kev { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--crit); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; line-height: 16px; }
 .tone-bg-bad { background: var(--bad); } .tone-bg-warn { background: var(--warn); } .tone-bg-good { background: var(--good); } .tone-bg-muted { background: var(--napp); }
 label.check { flex-direction: row; align-items: center; gap: 7px; font-weight: 400; color: var(--ink); }

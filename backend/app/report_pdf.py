@@ -139,7 +139,8 @@ def to_pdf(result: AuditResult) -> bytes:
                     f"<b>Version affected, feature use not verified</b>: confirm the advisory prerequisites. Matched {vs.get('matched', 0)}, "
                     f"known exploited {vs.get('kev', 0)}.", "body")]
         rows = [[P(h, "th") for h in ("Status", "Advisory", "Title", "CVSS", "Device", "Fixed in")]]
-        rows += [[P(escape(v["status_label"]) + ("<br/><font color='#b3261e'>Known exploited</font>" if v.get("kev") else ""), "small"),
+        rows += [[P(escape(v["status_label"]) + ("<br/><font color='#b3261e'>Known exploited</font>" if v.get("kev") else "")
+                   + (f"<br/>Exploit class {escape(v['exploit_class'])}" + (f", EPSS {v['epss']:.3f}" if v.get("epss") is not None else "") if v.get("exploit_class") else ""), "small"),
                   P(escape(v["vuln_id"]), "small"), P(escape(v["title"][:200]), "small"),
                   P(escape(str(v.get("cvss_score") if v.get("cvss_score") is not None else "–")), "small"),
                   P(escape(device_name(d)) + "<br/>" + escape(v["version"]), "small"), P(escape(", ".join(v.get("fixed_versions", [])[:3]) or "–"), "small")]

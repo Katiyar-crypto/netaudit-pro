@@ -174,8 +174,41 @@ def validate_record(r: dict) -> dict:
                      for a in affected],
         "fixed": {k: [str(v)[:40] for v in vs][:200] for k, vs in (r.get("fixed") or {}).items() if k in OS_FAMILIES},
         "prerequisites": [str(p)[:80] for p in r.get("prerequisites", [])][:20],
+        "epss": _unit(r.get("epss")), "epss_percentile": _unit(r.get("epss_percentile")),
     }
     return clean
+
+
+def _unit(v) -> float | None:
+    """A probability or percentile in [0, 1], or None."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return round(f, 5) if 0.0 <= f <= 1.0 else None
+
+
+# Exploit-likelihood chaining: (KEV or EPSS >= threshold) and CVSS >= threshold. Thresholds from "Vulnerability Management
+# Chaining" (arXiv 2506.01220): EPSS 0.088, where efficiency and coverage intersect, and CVSS 7.0. See docs/RESEARCH.md.
+EPSS_THRESHOLD = 0.088
+CVSS_THRESHOLD = 7.0
+EXPLOIT_CLASSES = ("Critical", "High", "Monitor", "Defer")
+
+
+def exploit_class(kev: bool, epss: float | None, cvss: float | None) -> tuple[str, str]:
+    """Return (class, reason). KEV means exploitation is confirmed; EPSS estimates the chance of exploitation in the
+    next 30 days. A missing CVSS score is not treated as low: the exploitation signal alone decides."""
+    likely = epss is not None and epss >= EPSS_THRESHOLD
+    severe = cvss is None or cvss >= CVSS_THRESHOLD
+    cv = "CVSS not given" if cvss is None else f"CVSS {cvss:g}"
+    ep = "no EPSS score" if epss is None else f"EPSS {epss:.3f}"
+    if kev and severe:
+        return "Critical", f"known exploited (CISA KEV) and {cv}"
+    if likely and severe:
+        return "High", f"{ep} is at or above {EPSS_THRESHOLD} and {cv}"
+    if kev or likely:
+        return "Monitor", f"{'known exploited' if kev else ep}, but {cv} is below {CVSS_THRESHOLD:g}"
+    return "Defer", f"not known exploited and {ep} is below {EPSS_THRESHOLD}"
 
 
 # --------------------------------------------------------------------------- version grammars
@@ -436,16 +469,21 @@ def match_device(vendor: str, facts: dict, raw: str, records: list[dict], bundle
         if status == "affected" and (how == "train" or (how == "range" and family in EXACT_FAMILIES)):
             status = "potentially_affected"
         match_id = "VM-" + hashlib.sha256(f"{r['id']}|{family}|{version or train}".encode()).hexdigest()[:10].upper()
+        epss, pct = r.get("epss"), r.get("epss_percentile")
+        xclass, xreason = exploit_class(r["kev"], epss, r["cvss_score"]) if status != "not_affected" else ("", "")
         out.append({"match_id": match_id, "vuln_id": r["id"], "title": r["title"], "summary": r["summary"], "source": r["source"],
                     "cves": r["cves"] or ([r["id"]] if r["id"].startswith("CVE-") else []), "advisory_ids": r["advisory_ids"],
                     "cvss_score": r["cvss_score"], "cvss_vector": r["cvss_vector"], "severity": _sev(r), "kev": r["kev"],
                     "kev_added": r["kev_added"], "published": r["published"], "references": r["references"],
+                    "epss": epss, "epss_percentile": pct, "exploit_class": xclass, "exploit_class_reason": xreason,
                     "os_family": family, "version": version or f"{train} (train)", "match": how, "status": status, "status_label": STATUS_LABELS[status],
                     "reason": reason, "prerequisites": prereq, "fixed_versions": r.get("fixed", {}).get(family, []),
                     "bundle_id": bundle.get("bundle_id", ""), "bundle_version": bundle.get("bundle_version", ""),
                     "workflow_status": "Open", "analyst_note": ""})
     out = [m for m in out if m["status"] != "not_affected"] + [m for m in out if m["status"] == "not_affected"]
-    out.sort(key=lambda m: (m["status"] == "not_affected", not m["kev"], -(m["cvss_score"] or 0), m["vuln_id"]))
+    rank = {c: i for i, c in enumerate(EXPLOIT_CLASSES)}
+    out.sort(key=lambda m: (m["status"] == "not_affected", rank.get(m["exploit_class"], 9), not m["kev"], -(m["epss"] or 0),
+                            -(m["cvss_score"] or 0), m["vuln_id"]))
     return out, (note + " Matches cover every build of the train; give the exact build to narrow them.") if train else ""
 
 

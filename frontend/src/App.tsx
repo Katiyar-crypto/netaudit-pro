@@ -16,7 +16,7 @@ import Settings, { applyTheme } from './views/Settings';
 import Vulnerabilities from './views/Vulnerabilities';
 import Remediation from './views/Remediation';
 
-export const APP_VERSION = '2.4.1';
+export const APP_VERSION = '2.5.0';
 
 export default function App() {
   const [status, setStatus] = useState<{ enabled: boolean; setup_required: boolean } | null>(null);

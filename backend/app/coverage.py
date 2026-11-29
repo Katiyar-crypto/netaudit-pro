@@ -139,6 +139,7 @@ FORTIGATE_CATALOG = [
     ("FGT-POL-006","Firewall Policy","No policy hidden by an earlier policy with the opposite action (address and port ranges)","FGT-014","implemented",_POLICY),
     ("FGT-POL-007","Firewall Policy","No redundant policies (address and port ranges)","FGT-015","implemented",_POLICY),
     ("FGT-POL-008","Firewall Policy","No clear-text or administrative services open to any source","FGT-016","implemented",_POLICY),
+    ("FGT-POL-009","Firewall Policy","No overlapping policies with opposite actions left to rule order (correlation)","FGT-020","implemented",_POLICY),
     ("FGT-AUTH-001","Authentication","Administrator password policy enabled","FGT-017","implemented",_ADMIN),
     ("FGT-MGMT-005","Management","Pre-login banner enabled","FGT-018","implemented",_ADMIN),
     ("FGT-AUTH-002","Authentication","Administrator lockout of at least 900 seconds after 3 failures","FGT-019","implemented",_ADMIN),
