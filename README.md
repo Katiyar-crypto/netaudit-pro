@@ -42,7 +42,7 @@ You need Python 3.10 or newer. Node.js is not needed to run it, because the buil
 **Windows**: install Python from python.org (tick *Add python.exe to PATH*), then:
 
 ```bat
-git clone https://github.com/<your-account>/netaudit-pro.git
+git clone https://github.com/Katiyar-crypto/netaudit-pro.git
 cd netaudit-pro
 start.bat
 ```
@@ -50,7 +50,7 @@ start.bat
 **Linux / macOS**:
 
 ```sh
-git clone https://github.com/<your-account>/netaudit-pro.git
+git clone https://github.com/Katiyar-crypto/netaudit-pro.git
 cd netaudit-pro
 ./start.sh
 ```
