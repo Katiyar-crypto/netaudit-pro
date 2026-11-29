@@ -4,6 +4,21 @@ NetAudit Pro is an offline security auditor for network device configurations. Y
 
 It never connects to a device and never changes a configuration. Everything runs on your own machine, with no internet access needed after installation.
 
+![Overview of an audit across eight sample devices](docs/screenshots/01-overview.png)
+
+## Screenshots
+
+These are taken from an audit of the sample configurations in `samples/` and the synthetic lab router in `backend/tests/fixtures/`. No real devices are shown.
+
+| | |
+|---|---|
+| ![Findings list with evidence lines, recommended action and suggested commands](docs/screenshots/02-findings.png) | ![Vulnerabilities matched offline against a signed NVD/KEV bundle](docs/screenshots/03-vulnerabilities.png) |
+| **Findings**: evidence with line numbers, why it matters, and suggested fix commands | **Vulnerabilities**: CVEs matched to the exact software version, with known-exploited (KEV) flags |
+| ![CIS Benchmark results for an IOS XE router](docs/screenshots/04-cis-benchmark.png) | ![Per-device fix scripts](docs/screenshots/05-remediation.png) |
+| **CIS Benchmark**: a result and reason for every recommendation | **Remediation**: one reviewed fix script per device |
+| ![Device inventory with risk scores](docs/screenshots/06-devices.png) | ![Upload screen for a new audit](docs/screenshots/07-new-audit.png) |
+| **Devices**: inventory and risk across audits | **New audit**: drop configuration backups and run |
+
 ## Supported platforms
 
 | Platform | Checks | CIS Benchmark | Vulnerability matching |
